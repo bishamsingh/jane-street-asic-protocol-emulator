@@ -1,0 +1,32 @@
+; Protocol image — simple_request_response_v1
+; Total size: ~48 bytes (illustrative)
+
+00:  01 00          ; magic + version
+02:  C2 00          ; baud divisor (example)
+04:  08             ; data bits
+05:  00             ; parity (0=none)
+06:  01             ; stop bits
+07:  32             ; sample point (50%)
+08:  02             ; inter-frame gap (bit times)
+09:  01             ; framing type (1 = fixed length UART)
+0A:  08             ; payload length
+0B:  08             ; CRC-8
+0C:  07             ; polynomial
+0D:  00             ; initial value
+0E:  01             ; placement (last byte)
+0F:  02             ; number of recognized messages
+; Message 0: echo_request
+10:  01 00          ; match byte0=0x01, byte1=0x00
+12:  02             ; extract count
+13:  02 01          ; field: offset 2, length 1
+15:  03 04          ; field: offset 3, length 4
+17:  81 00 FF 00    ; response template markers
+1B:  FE             ; CRC placeholder
+1C:  03             ; next state = replying
+; Message 1: status_request
+1D:  02 FF          ; match byte0=0x02, byte1=don't care
+1F:  00             ; extract count
+20:  82 00 01 FE    ; response template
+24:  03             ; next state = replying
+25:  64             ; timeout (100 bit times)
+26:  00             ; default action = ignore
