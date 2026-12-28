@@ -36,21 +36,17 @@ curl -sL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/ihp-cmos5l/
 
 ## Verified
 
-- RTL sim: `cd test && make -B` → pass.
+- RTL sim: `cd test && make -B` → pass (skeleton smoke test).
 - Prefer `python ./tt/tt_tool.py --ihp ...` (not `--pdk`; keeps cairo dylib path).
-- Local harden succeeded: `python ./tt/tt_tool.py --ihp --harden` → Antenna/LVS/DRC passed; views in `runs/wokwi/final/` (incl. `gds/tt_um_example.gds`).
-- KLayout **0.30.12** installed to `~/Applications/klayout.app`; CLI symlink `~/.local/bin/klayout`. Open GDS: `open -a ~/Applications/klayout.app runs/wokwi/final/gds/tt_um_example.gds`.
+- Early local harden (pre-skeleton example) succeeded with Antenna/LVS/DRC; views under `runs/wokwi/final/`.
+- KLayout **0.30.12** installed to `~/Applications/klayout.app`; CLI symlink `~/.local/bin/klayout`.
 
-## Soft CPU (PicoRV32)
+## Soft CPU note
 
-- Vendored YosysHQ `picorv32.v` in `src/vendor/`.
-- `src/project.v` is a Tiny Tapeout SoC: PicoRV32 + 256 B RAM + host byte-load + GPIO MMIO.
-- `info.yaml` tiles set to `8x2`; sources list `project.v` and `vendor/picorv32.v`.
-- Pin map: `PROG_EN`/`PROG_WR`/`PROG_RST` on `ui_in[2:0]`; program bytes on `uio_in`; GPIO on `uo_out`.
-- Docs: `docs/info.md`.
+PicoRV32 was explored briefly and removed. The tapeout path is the sequencer + host-loaded protocol image in `DESIGN.md` / `memory.md`.
 
 ## Not done yet
 
-- Re-harden after soft CPU (expect longer / denser than 1×1 adder).
+- Loader + dual UART/FIFO front-ends + order-book matcher.
 - Unique `top_module` name (still `tt_um_example`).
-- Grow to `8x4` if 8×2 is tight; UART firmware / protocol programs.
+- Grow tiles to `8x4`; JSON image compiler + cocotb from the same JSON.

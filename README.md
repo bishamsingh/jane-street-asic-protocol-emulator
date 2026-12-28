@@ -11,11 +11,10 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
 - [memory.md](memory.md) — short project memory / hand-off notes
 - [docs/info.md](docs/info.md) — Tiny Tapeout datasheet text
 
-## Current RTL snapshot
+## Current RTL
 
-- `src/project.v` — Tiny Tapeout top with host-loadable RAM + GPIO MMIO
-- `src/vendor/picorv32.v` — YosysHQ PicoRV32 (soft-CPU exploration)
-- `info.yaml` — project metadata (tiles currently `8x2` while soft CPU lands)
+- `src/project.v` — skeleton Tiny Tapeout top (idle outputs) until loader / front-ends land
+- `info.yaml` — project metadata (tiles `1x1` while skeleton)
 - `test/` — cocotb + iverilog (`cd test && make -B`)
 
 ## Tiny Tapeout

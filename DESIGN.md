@@ -48,6 +48,10 @@ Same skeleton can later host other protocols (CAN, SPI, tiny inference) by chang
 
 Logic (front-ends, CRC, matcher, sequencer) expected to fit comfortably. Order-book size is the main SRAM consumer; start small (16–32 slots). Budget ballpark: ~32k logic cells for 8×4.
 
+### Soft CPU (not used)
+
+PicoRV32 was pulled in briefly to explore host-loaded RAM and Tiny Tapeout bring-up. It is **not** part of the tapeout architecture; the programmable path is the compact sequencer + loaded image described above. Vendor RTL has been removed from this tree.
+
 ## Pin interface
 
 | Pins | Direction | Notes |
@@ -62,28 +66,22 @@ All signal pins are digital.
 
 ## Implementation status (this workspace)
 
-Local tree is the Tiny Tapeout `ttihp-verilog-template` (`cmos5l`) plus tooling and an exploratory soft-CPU SoC:
-
 | Item | Status |
 |------|--------|
 | Template + `tt-support-tools` (`./tt/`, gitignored) | Done |
 | Local Mac setup (uv CPython 3.12, LibreLane 3.1.0.dev3, Colima, PDK, KLayout) | Done — see [SETUP.md](SETUP.md) |
-| Example adder hardened (1×1) Antenna/LVS/DRC | Done |
-| PicoRV32 soft-CPU exploration in `src/project.v` + `src/vendor/` | RTL counter demo passes; tiles `8x2` |
-| Host byte-load of program RAM (`PROG_EN` / `PROG_WR` / `PROG_RST`) | Done in soft-CPU SoC |
+| Example / early harden (1×1) Antenna/LVS/DRC | Done (pre-skeleton) |
+| Skeleton `src/project.v` (idle outputs) | Current |
 | Dual UART/FIFO front-ends, loader, order-book matcher | Not started |
 | Unique `top_module` (`tt_um_bishamsingh_…`) | Still `tt_um_example` |
-| Grow tiles to `8x4` | Pending (tools branch supports it; template docs list up to `8x2`) |
-
-**Soft CPU vs sequencer:** PicoRV32 was pulled in as a learning / bring-up vehicle (host-loaded RAM, GPIO MMIO, cocotb). The product architecture above prefers a compact sequencer + hardware assists for area and deterministic latency. Keep or retire the soft CPU once the loader + front-end skeleton exists.
+| Grow tiles to `8x4` | Pending |
 
 ## Next implementation steps
 
-1. Decide: keep PicoRV32 as the programmable core, or replace with the sequencer/image model from the architecture section.
-2. Implement loader state machine + dual front-end skeleton sharing a byte stream.
-3. Order-book SRAM + parallel comparators + CAS.
-4. Cocotb tests generated from the same JSON (stimulus + expected executions + latency).
-5. Rename `top_module`, set tiles to `8x4`, re-harden.
+1. Implement loader state machine + dual front-end skeleton sharing a byte stream.
+2. Order-book SRAM + parallel comparators + CAS.
+3. Cocotb tests generated from the same JSON (stimulus + expected executions + latency).
+4. Rename `top_module`, set tiles to `8x4`, harden.
 
 ## Local remotes
 

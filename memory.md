@@ -14,10 +14,12 @@ Fixed Verilog (loader + front-ends + small sequencer/interpreter + hardware assi
 - Parallel comparator bank for resting orders (constant-latency match).
 - Hardware CAS (compare-and-swap with version tag) on order slots to handle concurrent cancel vs fill.
 - General-purpose sequencer preferred over five hard-wired engines so additional protocols (CAN, SPI, inference toy) are just different images.
+- Soft CPU (PicoRV32) was explored for bring-up only and will **not** be used in the tapeout design.
 
 ## Status
-- Repo created: bishamsingh/jane-street-asic-protocol-emulator (private).
-- DESIGN.md and this memory.md are the hand-off artifacts.
+- Repo: bishamsingh/jane-street-asic-protocol-emulator (private); Tiny Tapeout `cmos5l` template + local tooling in place.
+- DESIGN.md / memory.md / SETUP.md are the hand-off and setup artifacts.
+- RTL is a skeleton `tt_um_example` top (idle outputs); PicoRV32 vendor tree removed.
 - Next: implement loader + dual front-end skeleton, order-book SRAM + parallel matcher, cocotb tests driven from the same JSON.
 
 ## Constraints
