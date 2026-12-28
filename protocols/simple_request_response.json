@@ -1,0 +1,58 @@
+{
+  "protocol": "simple_request_response_v1",
+  "description": "Minimal framed request/response over UART or FIFO",
+  "interface_type": "uart",
+
+  "1_physical_timing": {
+    "baud_rate": 115200,
+    "data_bits": 8,
+    "parity": "none",
+    "stop_bits": 1,
+    "idle_line_state": 1,
+    "sample_point_percent": 50,
+    "inter_frame_gap_bit_times": 2
+  },
+
+  "2_framing": {
+    "start_condition": "uart_start_bit",
+    "length_determination": "fixed",
+    "fixed_payload_bytes": 8,
+    "end_condition": "uart_stop_bit"
+  },
+
+  "3_error_detection": {
+    "method": "crc8",
+    "polynomial": "0x07",
+    "initial_value": "0x00",
+    "placement": "last_byte_of_frame",
+    "coverage": "all_payload_bytes"
+  },
+
+  "4_higher_level_behaviour": {
+    "states": ["idle", "receiving", "processing", "replying"],
+    "recognized_messages": [
+      {
+        "name": "echo_request",
+        "match": { "byte0": "0x01", "byte1": "0x00" },
+        "extract_fields": [
+          { "name": "sequence", "offset": 2, "length": 1 },
+          { "name": "payload", "offset": 3, "length": 4 }
+        ],
+        "response": {
+          "template": ["0x81", "0x00", "{sequence}", "{payload}", "{crc}"]
+        },
+        "next_state": "replying"
+      },
+      {
+        "name": "status_request",
+        "match": { "byte0": "0x02" },
+        "response": {
+          "template": ["0x82", "0x00", "0x01", "{crc}"]
+        },
+        "next_state": "replying"
+      }
+    ],
+    "default_action": "ignore_and_return_to_idle",
+    "timeout_bit_times": 100
+  }
+}
