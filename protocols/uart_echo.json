@@ -3,6 +3,11 @@
   "description": "UART byte echo: each RX byte is transmitted back on TX (Hello World demo)",
   "interface_type": "uart",
 
+  "use_library": {
+    "name": "uart",
+    "entry": "echo_on_tx"
+  },
+
   "1_physical_timing": {
     "baud_rate": 115200,
     "data_bits": 8,
@@ -36,9 +41,9 @@
         "name": "any_byte",
         "match": { "byte0": "*" },
         "engine": "E0",
-        "action": "echo_on_tx"
+        "action": "uart.echo_on_tx"
       }
     ],
-    "default_action": "echo_on_tx"
+    "default_action": "uart.echo_on_tx"
   }
 }

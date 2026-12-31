@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-JSON → shared machine-code image compiler (v1 / market_order emit).
+JSON → shared machine-code image compiler (v1).
 
 Emits a Loader-compatible image for src/image_loader.v:
 
@@ -11,9 +11,12 @@ Emits a Loader-compatible image for src/image_loader.v:
   [6] HEADER_CRC8 over bytes [0..5]
   [7] N = engine count (4)
 
-Default (UART/SPI/I2C/…): 512 B bring-up image (E3 DEMO_TX_HIGH).
-market_order_toy*: 3328 B map image — E0 UART-ish BYTE_STREAM (start+8 data),
-E3 soft-paced ACK_TX_A0; see protocols/MARKET_ORDER_MAP.md.
+Default (UART/SPI/I2C/...): 512 B bring-up image (E3 DEMO_TX_HIGH).
+market_order_toy*: 3328 B map image; see protocols/MARKET_ORDER_MAP.md.
+
+Wire recipes live in separate libraries (tools/lib_*.py). JSON invokes them
+via use_library or a namespaced default_action (e.g. uart.echo_on_tx); this
+compiler links header/timing/pinchan and places the returned engine blobs.
 """
 
 from __future__ import annotations
@@ -22,6 +25,16 @@ import argparse
 import json
 import sys
 from pathlib import Path
+
+from isa_encode import (  # noqa: E402  (tools/ is sys.path[0] when run as script)
+    _emit_shift_in_bit,
+    _far_jmp,
+    _far_ld,
+    _far_st,
+    _jmp_abs,
+    _le,
+    _word,
+)
 
 IMG_VERSION = 1
 NUM_ENGINES = 4
@@ -92,6 +105,7 @@ KNOWN_TOP_KEYS = {
     "description",
     "interface_type",
     "engine_roles",
+    "use_library",
     *REQUIRED_LAYERS,
 }
 
@@ -114,24 +128,6 @@ def crc8(data: bytes, poly: int = 0x07, init: int = 0x00) -> int:
             else:
                 crc = (crc << 1) & 0xFF
     return crc
-
-
-def _word(op: int, a: int, b: int) -> int:
-    return ((op & 0xF) << 12) | ((a & 0xF) << 8) | (b & 0xFF)
-
-
-def _le(word: int) -> bytes:
-    return bytes((word & 0xFF, (word >> 8) & 0xFF))
-
-
-def _far_ld(addr: int) -> bytes:
-    """LD X ← MEM[addr] (far)."""
-    return _le(_word(0xD, 0x8, 0)) + bytes((addr & 0xFF, (addr >> 8) & 0xFF))
-
-
-def _far_st(addr: int) -> bytes:
-    """ST MEM[addr] ← X (far)."""
-    return _le(_word(0xD, 0x9, 0)) + bytes((addr & 0xFF, (addr >> 8) & 0xFF))
 
 
 def _pinchan_byte0(dir_: int, tt_group: int, bit: int, width_m1: int) -> int:
@@ -304,31 +300,6 @@ def build_default_image(spec: dict) -> tuple[bytearray, dict]:
         ],
     }
     return image, section_map
-
-
-def _far_jmp(op: int, target: int) -> bytes:
-    """Far absolute JMP* (A[3]=1 + LIT). op: 0=JMP 1=JMP_Z 2=JMP_NZ …"""
-    return _le(_word(op, 0x8, 0)) + bytes((target & 0xFF, (target >> 8) & 0xFF))
-
-
-def _jmp_abs(from_pc: int, op: int, target: int) -> bytes:
-    """Near JMP if both ends in 0x00..0xFF, else far."""
-    if from_pc < 0x100 and target < 0x100:
-        return _le(_word(op, 0, target & 0xFF))
-    return _far_jmp(op, target)
-
-
-def _emit_shift_in_bit() -> bytes:
-    """Sample pin → C, then IN_SHIFT into ISR. Preserves Y; uses OSR as temp."""
-    code = bytearray()
-    code += _le(_word(0x9, 0, 3))  # MOV X, ISR
-    code += _le(_word(0xC, 2, 0))  # PM_GET
-    code += _le(_word(0x9, 2, 3))  # MOV OSR, ISR
-    code += _le(_word(0x9, 3, 0))  # MOV ISR, X
-    code += _le(_word(0x9, 0, 2))  # MOV X, OSR
-    code += _le(_word(0xA, 0, 0xFF))  # ADD X,0xFF → C=(bit==1)
-    code += _le(_word(0xB, 0x8, 0))  # IN_SHIFT 1
-    return bytes(code)
 
 
 def _emit_assemble_byte(pc: int) -> tuple[bytes, int]:
@@ -676,157 +647,93 @@ def is_market_order(spec: dict) -> bool:
     return "market_data_reader" in roles.values()
 
 
-def is_uart_echo(spec: dict) -> bool:
-    proto = str(spec.get("protocol", "")).lower()
-    return proto.startswith("uart_echo")
+def library_request(spec: dict) -> tuple[str, str] | None:
+    """Return (lib_name, entry) when JSON asks for a wire library program."""
+    use = spec.get("use_library")
+    if isinstance(use, dict):
+        name = str(use.get("name", "")).strip().lower()
+        entry = str(use.get("entry", "")).strip().lower()
+        if name and entry:
+            return name, entry
+        if name or entry:
+            raise ValueError(
+                "use_library requires both 'name' and 'entry' "
+                f"(got name={name!r} entry={entry!r})"
+            )
+
+    beh = spec.get("4_higher_level_behaviour") or {}
+    action = str(beh.get("default_action", "")).strip()
+    if "." in action:
+        lib, _, ent = action.partition(".")
+        lib, ent = lib.strip().lower(), ent.strip().lower()
+        if lib and ent:
+            return lib, ent
+    return None
 
 
-def _emit_put_level_tick(bit: int) -> bytes:
-    """SET X,bit; MOV OSR,X; PM_PUT; PM_TICK — level held for one full bit_tick."""
-    return (
-        _le(_word(0x8, 0, bit & 1))
-        + _le(_word(0x9, 2, 0))
-        + _le(_word(0xC, 3, 0))
-        + _le(_word(0xC, 4, 4))
-    )
+def resolve_library_program(spec: dict):
+    """Dispatch use_library / namespaced action to tools/lib_*.py."""
+    req = library_request(spec)
+    if req is None:
+        return None
+    lib_name, entry = req
+    if lib_name == "uart":
+        import lib_uart
+
+        params = {}
+        use = spec.get("use_library") if isinstance(spec.get("use_library"), dict) else {}
+        if "flag_addr" in use:
+            params["flag_addr"] = int(use["flag_addr"], 0) if isinstance(use["flag_addr"], str) else int(use["flag_addr"])
+        if "data_addr" in use:
+            params["data_addr"] = int(use["data_addr"], 0) if isinstance(use["data_addr"], str) else int(use["data_addr"])
+        if "code_base" in use:
+            params["code_base"] = int(use["code_base"], 0) if isinstance(use["code_base"], str) else int(use["code_base"])
+        return lib_uart.resolve(entry, **params)
+
+    raise ValueError(f"unknown library {lib_name!r} (known: uart)")
 
 
-def _emit_tx_byte_msb_from_mem(pc: int, data_addr: int) -> tuple[bytes, int]:
-    """UART-ish TX: start(0)x2, 8 data MSB-first, stop(1). PM_TICK paced.
+def link_library_image(spec: dict, prog) -> tuple[bytearray, dict]:
+    """Place a library EngineProgram into a Loader image (header/timing/pinchan)."""
+    import lib_uart
 
-    Align to bit_tick first so every bit is a full period. Byte in Y.
-    """
-    code = bytearray()
-    start = pc
-    code += _far_ld(data_addr)
-    code += _le(_word(0x9, 1, 0))  # MOV Y, X
-    code += _le(_word(0xC, 4, 4))  # align
-    code += _emit_put_level_tick(0)
-    code += _emit_put_level_tick(0)
-    for mask in (0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01):
-        code += _le(_word(0x9, 0, 1))
-        code += _le(_word(0xA, 0x2, mask))
-        jmp_z = len(code)
-        code += _far_jmp(1, 0)
-        code += _emit_put_level_tick(1)
-        jmp_next = len(code)
-        code += _far_jmp(0, 0)
-        put0 = start + len(code)
-        code[jmp_z : jmp_z + 4] = _far_jmp(1, put0)
-        code += _emit_put_level_tick(0)
-        next_bit = start + len(code)
-        code[jmp_next : jmp_next + 4] = _far_jmp(0, next_bit)
-    code += _emit_put_level_tick(1)
-    return bytes(code), start + len(code)
+    if prog.flavor.startswith("uart.echo"):
+        entry_pcs = lib_uart.layout_echo_pcs(prog)
+    else:
+        # Sequential pack from code_base for future entries.
+        pcs = []
+        pc = prog.code_base
+        for blob in prog.code:
+            pcs.append(pc)
+            pc = (pc + len(blob) + 1) & ~1
+        entry_pcs = pcs
 
-
-
-def _emit_assemble_byte_echo(pc: int) -> tuple[bytes, int]:
-    """Echo RX: align + 3 far LDs (fixed stretch) + 8x(TICK, sample).
-
-    Host start x2. Far LDs stretch into the first data bit without a full skip.
-    """
-    code = bytearray()
-    start = pc
-    code += _le(_word(0x8, 3, 0))  # SET ISR, 0
-    code += _le(_word(0x8, 1, 8))  # SET Y, 8
-    wait = start + len(code)
-    code += _le(_word(0xC, 2, 0))  # PM_GET
-    code += _le(_word(0x9, 0, 3))
-    code += _le(_word(0xA, 0, 0))
-    code += _jmp_abs(start + len(code), 2, wait)
-    code += _le(_word(0xC, 4, 4))  # align
-    code += _far_ld(MB_ACK_DATA)
-    code += _far_ld(MB_ACK_FLAG)
-    bit_loop = start + len(code)
-    code += _le(_word(0xC, 4, 4))
-    code += _emit_shift_in_bit()
-    code += _le(_word(0xA, 0x5, 1))
-    code += _jmp_abs(start + len(code), 2, bit_loop)
-    return bytes(code), start + len(code)
-
-
-def _emit_e0_uart_echo_rx(pc: int) -> bytes:
-    """Echo assemble → mailbox; wait for E3 to clear flag; loop."""
-    code = bytearray()
-    start = pc
-    asm, _ = _emit_assemble_byte_echo(start)
-    code += asm
-    code += _le(_word(0x9, 0, 3))  # MOV X, ISR
-    code += _far_st(MB_ACK_DATA)
-    code += _le(_word(0x8, 0, 1))
-    code += _far_st(MB_ACK_FLAG)
-    wait = start + len(code)
-    code += _far_ld(MB_ACK_FLAG)
-    code += _le(_word(0xA, 0, 0))
-    code += _jmp_abs(start + len(code), 2, wait)
-    code += _jmp_abs(start + len(code), 0, start)
-    return bytes(code)
-
-
-def _emit_e3_uart_echo_tx(pc: int) -> bytes:
-    """Drive TX idle high, poll echo flag, baud16 bit-bang byte, clear flag.
-
-    Idle poll hammers far LD so mem contention stretches E0 edge samples.
-    Baud16 TX pacing leaves bit_tick free of TX phase-lock across bytes.
-    """
-    code = bytearray()
-    start = pc
-    code += _le(_word(0x8, 0, 1))
-    code += _le(_word(0x9, 2, 0))
-    code += _le(_word(0xC, 3, 0))  # PM_PUT idle high
-    poll = start + len(code)
-    code += _far_ld(MB_ACK_DATA)
-    code += _far_ld(MB_ACK_FLAG)
-    code += _le(_word(0xA, 0, 0))
-    jmp_nz = len(code)
-    code += _far_jmp(2, 0)
-    code += _far_jmp(0, poll)
-    send = start + len(code)
-    code[jmp_nz : jmp_nz + 4] = _far_jmp(2, send)
-    tx_body, _ = _emit_tx_byte_msb_from_mem(send, MB_ACK_DATA)
-    code += tx_body
-    code += _le(_word(0x8, 0, 0))
-    code += _far_st(MB_ACK_FLAG)
-    code += _far_jmp(0, poll)
-    return bytes(code)
-
-
-def _emit_e1_ld_hammer(pc: int) -> bytes:
-    """Dedicated mem traffic so E0 edge-sample phase stays stretched during E3 TX."""
-    code = bytearray()
-    start = pc
-    loop = start
-    code += _far_ld(MB_ACK_DATA)
-    code += _far_ld(MB_ACK_FLAG)
-    code += _far_jmp(0, loop)
-    return bytes(code)
-
-
-def build_uart_echo_image(spec: dict) -> tuple[bytearray, dict]:
-    """Image: E0 RX UART bytes, E3 echoes each byte on TX; E1 LD-hammers."""
-    e0_pc = 0x40
-    e0 = _emit_e0_uart_echo_rx(e0_pc)
-    e3_pc = (e0_pc + len(e0) + 1) & ~1
-    e3 = _emit_e3_uart_echo_tx(e3_pc)
-    e1_pc = (e3_pc + len(e3) + 1) & ~1
-    e1 = _emit_e1_ld_hammer(e1_pc)
-    e2_pc = (e1_pc + len(e1) + 1) & ~1
-    # Cover echo mailbox (0x3C4/0x3C5) so LOAD zeros it.
-    length = max(e2_pc + 2, OFF_MAILBOX + 16)
+    code_end = max(pc + len(blob) for pc, blob in zip(entry_pcs, prog.code))
+    mailbox_end = max(prog.flag_addr, prog.data_addr) + 1
+    length = max(code_end, mailbox_end, OFF_MAILBOX + 16)
     length = (length + 15) & ~15
-    if e2_pc + 2 > OFF_MAILBOX:
-        raise RuntimeError(f"uart_echo code collides with mailbox: e2={e2_pc:#x}")
+    for pc, blob in zip(entry_pcs, prog.code):
+        span = range(pc, pc + len(blob))
+        if prog.flag_addr in span or prog.data_addr in span:
+            raise RuntimeError(
+                f"library code overlaps mailbox "
+                f"flag={prog.flag_addr:#x} data={prog.data_addr:#x} pcs={entry_pcs}"
+            )
+
     image = bytearray(length)
     baud, div, oversample = _fill_timing_pinchan(image, spec)
-
-    engine_p = (0, 0, 0, 1)
-    _write_descriptors(image, [e0_pc, e1_pc, e2_pc, e3_pc], engine_p)
-    image[e0_pc : e0_pc + len(e0)] = e0
-    image[e3_pc : e3_pc + len(e3)] = e3
-    image[e1_pc : e1_pc + len(e1)] = e1
-    image[e2_pc : e2_pc + 2] = HALT_LE
+    _write_descriptors(image, entry_pcs, prog.channel_p)
+    for pc, blob in zip(entry_pcs, prog.code):
+        image[pc : pc + len(blob)] = blob
     _write_header(image, length)
+
+    sections = [
+        {"name": "header+engines", "offset": OFF_HEADER, "size": SIZE_HEADER},
+        {"name": "timing+pinchan", "offset": OFF_TIMING, "size": SIZE_TIMING_PIN},
+    ]
+    for i, (pc, blob) in enumerate(zip(entry_pcs, prog.code)):
+        sections.append({"name": f"code E{i}", "offset": pc, "size": len(blob)})
+    sections.append({"name": "lib mailbox", "offset": prog.flag_addr, "size": 2})
 
     section_map = {
         "length": length,
@@ -837,27 +744,18 @@ def build_uart_echo_image(spec: dict) -> tuple[bytearray, dict]:
         "uart_div": div,
         "baud": baud,
         "oversample": oversample,
-        "flavor": "uart_echo",
-        "sections": [
-            {"name": "header+engines", "offset": OFF_HEADER, "size": SIZE_HEADER},
-            {"name": "timing+pinchan", "offset": OFF_TIMING, "size": SIZE_TIMING_PIN},
-            {"name": "code E0", "offset": e0_pc, "size": len(e0)},
-            {"name": "code E3", "offset": e3_pc, "size": len(e3)},
-            {"name": "code E1", "offset": e1_pc, "size": len(e1)},
-            {"name": "code E2", "offset": e2_pc, "size": 2},
-            {"name": "echo mailbox", "offset": MB_ACK_FLAG, "size": 2},
-        ],
+        "flavor": prog.flavor,
+        "sections": sections,
         "engines": [
-            {"id": 0, "entry_pc": e0_pc, "channel_P": 0, "op_at_entry": "UART_ECHO_RX"},
-            {"id": 1, "entry_pc": e1_pc, "channel_P": 0, "op_at_entry": "LD_HAMMER"},
-            {"id": 2, "entry_pc": e2_pc, "channel_P": 0, "op_at_entry": "HALT"},
-            {"id": 3, "entry_pc": e3_pc, "channel_P": 1, "op_at_entry": "UART_ECHO_TX"},
+            {
+                "id": i,
+                "entry_pc": entry_pcs[i],
+                "channel_P": prog.channel_p[i],
+                "op_at_entry": prog.labels[i] if i < len(prog.labels) else "?",
+            }
+            for i in range(len(prog.code))
         ],
-        "notes": [
-            "E0 RX UART-ish byte → mailbox; E3 TX same byte MSB-first",
-            "E1 continuous far-LD hammer keeps E0 sample phase stable",
-            "cocotb test_uart_hello_world: 'Hello World' in → out",
-        ],
+        "notes": list(prog.notes),
     }
     return image, section_map
 
@@ -865,8 +763,9 @@ def build_uart_echo_image(spec: dict) -> tuple[bytearray, dict]:
 def build_image(spec: dict) -> tuple[bytearray, dict]:
     if is_market_order(spec):
         return build_market_order_image(spec)
-    if is_uart_echo(spec):
-        return build_uart_echo_image(spec)
+    prog = resolve_library_program(spec)
+    if prog is not None:
+        return link_library_image(spec, prog)
     return build_default_image(spec)
 
 
@@ -932,6 +831,21 @@ def self_check() -> None:
     assert img2[8:10] == bytes((0x40, 0x00))  # E0 entry
     assert img2[0x14 + 2] == 1  # E3 P=1
     assert img2[OFF_TEMPLATES : OFF_TEMPLATES + 17] == APPLE_TX_TEXT[:17]
+
+    echo = {
+        "protocol": "uart_echo_v1",
+        "interface_type": "uart",
+        "use_library": {"name": "uart", "entry": "echo_on_tx"},
+        "1_physical_timing": {"baud_rate": 115200},
+        "2_framing": {"bit_order": "msb_first"},
+        "3_error_detection": {"method": "none"},
+        "4_higher_level_behaviour": {"default_action": "uart.echo_on_tx"},
+    }
+    img3, sm3 = build_image(echo)
+    assert sm3["flavor"] == "uart.echo_on_tx"
+    assert img3[0:2] == b"JS"
+    assert img3[8:10] == bytes((0x40, 0x00))
+    assert img3[0x14 + 2] == 1  # E3 P=1
     print("self-check OK")
 
 

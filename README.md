@@ -15,12 +15,13 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
 
 - `src/project.v` — top `tt_um_bishamsingh_proto_emu` (Loader, Timing, pin managers CH0–7, N=4 engines, shared memory)
 - `info.yaml` — project metadata (tiles `8x4`)
-- `protocols/` + `tools/json_to_binary.py` — JSON → shared image
+- `protocols/` + `tools/json_to_binary.py` — JSON → shared image (linker); wire recipes in `tools/lib_*.py`
+  - `uart_echo` — `use_library: {name: uart, entry: echo_on_tx}` → Hello World RX/TX echo (`tools/lib_uart.py`)
   - `uart_request_response` — Jane Street starter (worked example)
   - `spi_request_response`, `i2c_request_response` — starter set
   - `usb_low_speed_stub`, `ethernet_10mbit_stub` — stretch stubs (authoring only; compiler still emits bring-up demo image)
   - `market_order_toy` — compiler **emits** MD→mailbox→book→TX pipeline (`MARKET_ORDER_MAP.md`); E1 order reader still HALT
-- `test/` — cocotb + iverilog (`cd test && make -B`): LOAD, protocol bins, and `test_io_rx_tx_loopback` (drive `ui_in[7]` / observe `uo_out[7]`)
+- `test/` — cocotb + iverilog (`cd test && make -B`): LOAD, protocol bins, UART Hello World echo, `test_io_rx_tx_loopback`
 
 ## Tiny Tapeout
 
