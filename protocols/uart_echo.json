@@ -1,0 +1,44 @@
+{
+  "protocol": "uart_echo_v1",
+  "description": "UART byte echo: each RX byte is transmitted back on TX (Hello World demo)",
+  "interface_type": "uart",
+
+  "1_physical_timing": {
+    "baud_rate": 115200,
+    "data_bits": 8,
+    "parity": "none",
+    "stop_bits": 1,
+    "idle_line_state": 1,
+    "sample_point_percent": 50,
+    "inter_frame_gap_bit_times": 2
+  },
+
+  "2_framing": {
+    "start_condition": "uart_start_bit",
+    "length_determination": "byte",
+    "end_condition": "uart_stop_bit",
+    "bit_order": "msb_first",
+    "note": "Matches cocotb push_byte_msb / recv_byte_msb"
+  },
+
+  "3_error_detection": {
+    "method": "none",
+    "polynomial": "0x07",
+    "initial_value": "0x00",
+    "placement": "none",
+    "coverage": "none"
+  },
+
+  "4_higher_level_behaviour": {
+    "states": ["rx_byte", "tx_echo"],
+    "recognized_messages": [
+      {
+        "name": "any_byte",
+        "match": { "byte0": "*" },
+        "engine": "E0",
+        "action": "echo_on_tx"
+      }
+    ],
+    "default_action": "echo_on_tx"
+  }
+}

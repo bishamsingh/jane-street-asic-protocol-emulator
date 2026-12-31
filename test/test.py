@@ -85,15 +85,16 @@ BIT_CYCLES = 434
 # Inter-byte gaps let E0 finish order/md mem work (and E3 ack TX) before the
 # next frame. Phase: start push from idle-high after a few bit periods.
 HOST_BIT_CYCLES = BIT_CYCLES
+ECHO_BIT_CYCLES = BIT_CYCLES
 
 
 async def push_byte_msb(dut, value: int, cycles_per_bit: int = HOST_BIT_CYCLES):
-    """UART-ish frame: start(0)×2, 8 data MSB-first, stop(1).
+    """UART-ish frame: start(0)*2, 8 data MSB-first, stop(1).
 
-    Start is held two bit periods so E0's post-WAIT PM_TICK (start align) and
-    the first data PM_TICK stay inside the low start / first data windows.
+    Start*2 matches E0 align TICK + skip TICK + first sample TICK: sample
+    lands in [2T,3T] = first data bit for any bit_tick phase.
     """
-    await set_wire_rx(dut, 0)  # start bit (extra wide for tick align)
+    await set_wire_rx(dut, 0)  # start bit (wide for tick align + skip)
     await ClockCycles(dut.clk, cycles_per_bit * 2)
     for i in range(7, -1, -1):
         await set_wire_rx(dut, (value >> i) & 1)
@@ -108,7 +109,7 @@ async def push_bytes(
     cycles_per_bit: int = HOST_BIT_CYCLES,
     gap_bits: int = 20,
 ):
-    """Push framed bytes; long idle-high gaps so E3 can finish ack TX (8×BIT_TICK)."""
+    """Push framed bytes; long idle-high gaps so E3 can finish ack TX (8 * BIT_TICK)."""
     for b in data:
         await push_byte_msb(dut, b, cycles_per_bit)
         await set_wire_rx(dut, 1)
@@ -142,12 +143,52 @@ def bits_to_byte_msb(bits: list[int]) -> int:
     return v
 
 
+async def recv_byte_msb(
+    dut,
+    cycles_per_bit: int = BIT_CYCLES,
+    timeout_bits: int = 80,
+) -> int:
+    """Wait for UART-ish start (high->low on TX), sample 8 data bits MSB-first.
+
+    Chip TX uses a 2-tick start. Oversample at 8 times from the falling edge and
+    take the mid-sample of bit-times 2..9 (first data through last data).
+    Arm this before push returns so the real start edge is not missed.
+    """
+    saw_high = False
+    for _ in range(timeout_bits * cycles_per_bit):
+        level = wire_tx_bit(int(dut.uo_out.value))
+        if not saw_high:
+            if level == 1:
+                saw_high = True
+            await ClockCycles(dut.clk, 1)
+            continue
+        if level == 0:
+            break
+        await ClockCycles(dut.clk, 1)
+    else:
+        raise TimeoutError("recv_byte_msb: no TX start bit")
+
+    osr = 8
+    step = max(1, cycles_per_bit // osr)
+    n = 12 * osr
+    samples = []
+    for _ in range(n):
+        samples.append(wire_tx_bit(int(dut.uo_out.value)))
+        await ClockCycles(dut.clk, step)
+
+    bits = []
+    for bi in range(2, 10):
+        mid = bi * osr + osr // 2
+        bits.append(samples[mid] if mid < len(samples) else 0)
+    return bits_to_byte_msb(bits)
+
+
 def _insn(word: int) -> bytes:
     return bytes((word & 0xFF, (word >> 8) & 0xFF))
 
 
 def make_rx_tx_loopback_image() -> bytes:
-    """E0 (P=CH0 RX): GET→ST scratch; E3 (P=CH1 TX): LD→PUT. Near JMP absolute PC.
+    """E0 (P=CH0 RX): GET->ST scratch; E3 (P=CH1 TX): LD->PUT. Near JMP absolute PC.
 
     Scratch byte at 0xF0. After LOAD, drive ui_in[7] and watch uo_out[7].
     """
@@ -268,7 +309,7 @@ async def test_load_golden_bin(dut):
     status = await load_image(dut, img)
     assert status & 0x2, f"expected run_ready for golden, status={status:#x}"
     assert not (status & 0x4)
-    # E0–E2 HALT; E3 demo drives wire_tx then HALTs
+    # E0-E2 HALT; E3 demo drives wire_tx then HALTs
     await ClockCycles(dut.clk, 400)
     assert int(dut.user_project.u_eng0.halted.value) == 1
     assert int(dut.user_project.u_eng1.halted.value) == 1
@@ -300,7 +341,7 @@ async def test_load_all_protocol_bins(dut):
 
 @cocotb.test()
 async def test_isa_pm_put_tx(dut):
-    """E0: SET X,1; MOV OSR,X; PM_PUT; HALT — with P=1 drives uo[7]."""
+    """E0: SET X,1; MOV OSR,X; PM_PUT; HALT - with P=1 drives uo[7]."""
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
@@ -422,6 +463,113 @@ async def test_apple_trigger_stream(dut):
     assert fire >= 1, f"expected match fire, fire_count={fire}"
     assert text.strip() == "BUY 100 APPLE 120", f"chip out {text!r}"
     dut._log.info("CHIP OUT: %s", text.strip())
+
+
+@cocotb.test()
+async def test_uart_echo_mailbox(dut):
+    """Push bytes on RX; check echo mailbox then flag clear after TX."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+    root = Path(__file__).resolve().parents[1]
+    status = await load_image(dut, (root / "protocols" / "uart_echo.bin").read_bytes())
+    assert status & 0x2
+    await set_wire_rx(dut, 1)
+    await ClockCycles(dut.clk, BIT_CYCLES * 4)
+    bit_tick = dut.user_project.bit_tick
+    for b in (0x10, 0x48, 0x65, 0x6C):
+        for _ in range(BIT_CYCLES * 2):
+            await ClockCycles(dut.clk, 1)
+            if int(bit_tick.value) == 1:
+                break
+        await ClockCycles(dut.clk, 50)
+        await push_byte_msb(dut, b, ECHO_BIT_CYCLES)
+        await set_wire_rx(dut, 1)
+        saw = False
+        for _ in range(BIT_CYCLES * 80):
+            fl = peek_sram_byte(dut, 0x3C4)
+            if fl == 1:
+                saw = True
+            if saw and fl == 0:
+                break
+            await ClockCycles(dut.clk, 1)
+        got = peek_sram_byte(dut, 0x3C5)
+        fl = peek_sram_byte(dut, 0x3C4)
+        f0 = int(dut.user_project.u_eng0.fault.value)
+        f3 = int(dut.user_project.u_eng3.fault.value)
+        dut._log.info(
+            "push %#x mailbox %#x flag=%d saw=%d fault0=%d fault3=%d",
+            b, got, fl, int(saw), f0, f3,
+        )
+        assert f0 == 0 and f3 == 0 and saw and fl == 0, (
+            f"saw={saw} flag={fl} fault0={f0} fault3={f3}"
+        )
+        assert got == b, f"mailbox {got:#x} != {b:#x}"
+        await set_wire_rx(dut, 1)
+        await ClockCycles(dut.clk, BIT_CYCLES * 16)
+
+
+@cocotb.test()
+async def test_uart_hello_world(dut):
+    """Push 'Hello World' on RX; expect the same bytes echoed on TX."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    path = Path(__file__).resolve().parents[1] / "protocols" / "uart_echo.bin"
+    img = path.read_bytes()
+    assert img[:2] == b"JS"
+    status = await load_image(dut, img)
+    assert status & 0x2, f"run_ready expected, {status:#x}"
+    assert not (status & 0x4)
+
+    msg = b"Hello World"
+    await set_wire_rx(dut, 1)
+    await ClockCycles(dut.clk, BIT_CYCLES * 4)
+
+    got = bytearray()
+    bit_tick = dut.user_project.bit_tick
+    for b in msg:
+        # Sync host start to a fixed bit_tick phase so edge RX is repeatable
+        for _ in range(BIT_CYCLES * 2):
+            await ClockCycles(dut.clk, 1)
+            if int(bit_tick.value) == 1:
+                break
+        await ClockCycles(dut.clk, 50)  # fixed offset into the bit period
+        # Recv must arm before push returns - E3 often starts TX during RX stop.
+        recv_task = cocotb.start_soon(recv_byte_msb(dut, ECHO_BIT_CYCLES))
+        await ClockCycles(dut.clk, 4)
+        await push_byte_msb(dut, b, ECHO_BIT_CYCLES)
+        await set_wire_rx(dut, 1)
+        # Wait until echo TX finishes (flag raised then cleared)
+        saw = False
+        for _ in range(BIT_CYCLES * 80):
+            fl = peek_sram_byte(dut, 0x3C4)
+            if fl == 1:
+                saw = True
+            if saw and fl == 0:
+                break
+            await ClockCycles(dut.clk, 1)
+        rb = await recv_task
+        mb = peek_sram_byte(dut, 0x3C5)
+        dut._log.info(
+            "byte exp=%r/%#x tx=%r/%#x mailbox=%r/%#x saw=%d",
+            chr(b), b, chr(rb) if 32 <= rb < 127 else "?", rb,
+            chr(mb) if 32 <= mb < 127 else "?", mb, int(saw),
+        )
+        got.append(rb)
+        await set_wire_rx(dut, 1)
+        await ClockCycles(dut.clk, BIT_CYCLES * 16)
+
+    text = bytes(got)
+    dut._log.info("uart echo got %r", text)
+    assert int(dut.user_project.u_eng0.fault.value) == 0
+    assert int(dut.user_project.u_eng3.fault.value) == 0
+    assert text == msg, f"expected {msg!r}, got {text!r}"
 
 
 @cocotb.test()

@@ -334,7 +334,8 @@ def _emit_shift_in_bit() -> bytes:
 def _emit_assemble_byte(pc: int) -> tuple[bytes, int]:
     """Polled start (PM_GET) + 8 data bits → ISR. Returns (code, end_pc).
 
-    Polling (not PM_WAIT) frees the pin arbiter so E3 can TX ASCII.
+    Polling (not PM_WAIT) frees the pin arbiter so E3 can TX.
+    Host holds start x2 so align TICK + first sample TICK span start→data.
     """
     code = bytearray()
     start = pc
@@ -675,9 +676,197 @@ def is_market_order(spec: dict) -> bool:
     return "market_data_reader" in roles.values()
 
 
+def is_uart_echo(spec: dict) -> bool:
+    proto = str(spec.get("protocol", "")).lower()
+    return proto.startswith("uart_echo")
+
+
+def _emit_put_level_tick(bit: int) -> bytes:
+    """SET X,bit; MOV OSR,X; PM_PUT; PM_TICK — level held for one full bit_tick."""
+    return (
+        _le(_word(0x8, 0, bit & 1))
+        + _le(_word(0x9, 2, 0))
+        + _le(_word(0xC, 3, 0))
+        + _le(_word(0xC, 4, 4))
+    )
+
+
+def _emit_tx_byte_msb_from_mem(pc: int, data_addr: int) -> tuple[bytes, int]:
+    """UART-ish TX: start(0)x2, 8 data MSB-first, stop(1). PM_TICK paced.
+
+    Align to bit_tick first so every bit is a full period. Byte in Y.
+    """
+    code = bytearray()
+    start = pc
+    code += _far_ld(data_addr)
+    code += _le(_word(0x9, 1, 0))  # MOV Y, X
+    code += _le(_word(0xC, 4, 4))  # align
+    code += _emit_put_level_tick(0)
+    code += _emit_put_level_tick(0)
+    for mask in (0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01):
+        code += _le(_word(0x9, 0, 1))
+        code += _le(_word(0xA, 0x2, mask))
+        jmp_z = len(code)
+        code += _far_jmp(1, 0)
+        code += _emit_put_level_tick(1)
+        jmp_next = len(code)
+        code += _far_jmp(0, 0)
+        put0 = start + len(code)
+        code[jmp_z : jmp_z + 4] = _far_jmp(1, put0)
+        code += _emit_put_level_tick(0)
+        next_bit = start + len(code)
+        code[jmp_next : jmp_next + 4] = _far_jmp(0, next_bit)
+    code += _emit_put_level_tick(1)
+    return bytes(code), start + len(code)
+
+
+
+def _emit_assemble_byte_echo(pc: int) -> tuple[bytes, int]:
+    """Echo RX: align + 3 far LDs (fixed stretch) + 8x(TICK, sample).
+
+    Host start x2. Far LDs stretch into the first data bit without a full skip.
+    """
+    code = bytearray()
+    start = pc
+    code += _le(_word(0x8, 3, 0))  # SET ISR, 0
+    code += _le(_word(0x8, 1, 8))  # SET Y, 8
+    wait = start + len(code)
+    code += _le(_word(0xC, 2, 0))  # PM_GET
+    code += _le(_word(0x9, 0, 3))
+    code += _le(_word(0xA, 0, 0))
+    code += _jmp_abs(start + len(code), 2, wait)
+    code += _le(_word(0xC, 4, 4))  # align
+    code += _far_ld(MB_ACK_DATA)
+    code += _far_ld(MB_ACK_FLAG)
+    bit_loop = start + len(code)
+    code += _le(_word(0xC, 4, 4))
+    code += _emit_shift_in_bit()
+    code += _le(_word(0xA, 0x5, 1))
+    code += _jmp_abs(start + len(code), 2, bit_loop)
+    return bytes(code), start + len(code)
+
+
+def _emit_e0_uart_echo_rx(pc: int) -> bytes:
+    """Echo assemble → mailbox; wait for E3 to clear flag; loop."""
+    code = bytearray()
+    start = pc
+    asm, _ = _emit_assemble_byte_echo(start)
+    code += asm
+    code += _le(_word(0x9, 0, 3))  # MOV X, ISR
+    code += _far_st(MB_ACK_DATA)
+    code += _le(_word(0x8, 0, 1))
+    code += _far_st(MB_ACK_FLAG)
+    wait = start + len(code)
+    code += _far_ld(MB_ACK_FLAG)
+    code += _le(_word(0xA, 0, 0))
+    code += _jmp_abs(start + len(code), 2, wait)
+    code += _jmp_abs(start + len(code), 0, start)
+    return bytes(code)
+
+
+def _emit_e3_uart_echo_tx(pc: int) -> bytes:
+    """Drive TX idle high, poll echo flag, baud16 bit-bang byte, clear flag.
+
+    Idle poll hammers far LD so mem contention stretches E0 edge samples.
+    Baud16 TX pacing leaves bit_tick free of TX phase-lock across bytes.
+    """
+    code = bytearray()
+    start = pc
+    code += _le(_word(0x8, 0, 1))
+    code += _le(_word(0x9, 2, 0))
+    code += _le(_word(0xC, 3, 0))  # PM_PUT idle high
+    poll = start + len(code)
+    code += _far_ld(MB_ACK_DATA)
+    code += _far_ld(MB_ACK_FLAG)
+    code += _le(_word(0xA, 0, 0))
+    jmp_nz = len(code)
+    code += _far_jmp(2, 0)
+    code += _far_jmp(0, poll)
+    send = start + len(code)
+    code[jmp_nz : jmp_nz + 4] = _far_jmp(2, send)
+    tx_body, _ = _emit_tx_byte_msb_from_mem(send, MB_ACK_DATA)
+    code += tx_body
+    code += _le(_word(0x8, 0, 0))
+    code += _far_st(MB_ACK_FLAG)
+    code += _far_jmp(0, poll)
+    return bytes(code)
+
+
+def _emit_e1_ld_hammer(pc: int) -> bytes:
+    """Dedicated mem traffic so E0 edge-sample phase stays stretched during E3 TX."""
+    code = bytearray()
+    start = pc
+    loop = start
+    code += _far_ld(MB_ACK_DATA)
+    code += _far_ld(MB_ACK_FLAG)
+    code += _far_jmp(0, loop)
+    return bytes(code)
+
+
+def build_uart_echo_image(spec: dict) -> tuple[bytearray, dict]:
+    """Image: E0 RX UART bytes, E3 echoes each byte on TX; E1 LD-hammers."""
+    e0_pc = 0x40
+    e0 = _emit_e0_uart_echo_rx(e0_pc)
+    e3_pc = (e0_pc + len(e0) + 1) & ~1
+    e3 = _emit_e3_uart_echo_tx(e3_pc)
+    e1_pc = (e3_pc + len(e3) + 1) & ~1
+    e1 = _emit_e1_ld_hammer(e1_pc)
+    e2_pc = (e1_pc + len(e1) + 1) & ~1
+    # Cover echo mailbox (0x3C4/0x3C5) so LOAD zeros it.
+    length = max(e2_pc + 2, OFF_MAILBOX + 16)
+    length = (length + 15) & ~15
+    if e2_pc + 2 > OFF_MAILBOX:
+        raise RuntimeError(f"uart_echo code collides with mailbox: e2={e2_pc:#x}")
+    image = bytearray(length)
+    baud, div, oversample = _fill_timing_pinchan(image, spec)
+
+    engine_p = (0, 0, 0, 1)
+    _write_descriptors(image, [e0_pc, e1_pc, e2_pc, e3_pc], engine_p)
+    image[e0_pc : e0_pc + len(e0)] = e0
+    image[e3_pc : e3_pc + len(e3)] = e3
+    image[e1_pc : e1_pc + len(e1)] = e1
+    image[e2_pc : e2_pc + 2] = HALT_LE
+    _write_header(image, length)
+
+    section_map = {
+        "length": length,
+        "version": IMG_VERSION,
+        "flags": 0,
+        "n": NUM_ENGINES,
+        "header_crc8": image[6],
+        "uart_div": div,
+        "baud": baud,
+        "oversample": oversample,
+        "flavor": "uart_echo",
+        "sections": [
+            {"name": "header+engines", "offset": OFF_HEADER, "size": SIZE_HEADER},
+            {"name": "timing+pinchan", "offset": OFF_TIMING, "size": SIZE_TIMING_PIN},
+            {"name": "code E0", "offset": e0_pc, "size": len(e0)},
+            {"name": "code E3", "offset": e3_pc, "size": len(e3)},
+            {"name": "code E1", "offset": e1_pc, "size": len(e1)},
+            {"name": "code E2", "offset": e2_pc, "size": 2},
+            {"name": "echo mailbox", "offset": MB_ACK_FLAG, "size": 2},
+        ],
+        "engines": [
+            {"id": 0, "entry_pc": e0_pc, "channel_P": 0, "op_at_entry": "UART_ECHO_RX"},
+            {"id": 1, "entry_pc": e1_pc, "channel_P": 0, "op_at_entry": "LD_HAMMER"},
+            {"id": 2, "entry_pc": e2_pc, "channel_P": 0, "op_at_entry": "HALT"},
+            {"id": 3, "entry_pc": e3_pc, "channel_P": 1, "op_at_entry": "UART_ECHO_TX"},
+        ],
+        "notes": [
+            "E0 RX UART-ish byte → mailbox; E3 TX same byte MSB-first",
+            "E1 continuous far-LD hammer keeps E0 sample phase stable",
+            "cocotb test_uart_hello_world: 'Hello World' in → out",
+        ],
+    }
+    return image, section_map
+
+
 def build_image(spec: dict) -> tuple[bytearray, dict]:
     if is_market_order(spec):
         return build_market_order_image(spec)
+    if is_uart_echo(spec):
+        return build_uart_echo_image(spec)
     return build_default_image(spec)
 
 
