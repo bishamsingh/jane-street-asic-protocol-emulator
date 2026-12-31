@@ -19,7 +19,7 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
   - `uart_request_response` — Jane Street starter (worked example)
   - `spi_request_response`, `i2c_request_response` — starter set
   - `usb_low_speed_stub`, `ethernet_10mbit_stub` — stretch stubs (authoring only; compiler still emits bring-up demo image)
-- `test/` — cocotb + iverilog (`cd test && make -B`)
+- `test/` — cocotb + iverilog (`cd test && make -B`): LOAD, protocol bins, and `test_io_rx_tx_loopback` (drive `ui_in[7]` / observe `uo_out[7]`)
 
 ## Tiny Tapeout
 

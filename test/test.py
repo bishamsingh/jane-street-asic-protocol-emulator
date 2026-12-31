@@ -43,6 +43,80 @@ async def reset_dut(dut):
     await ClockCycles(dut.clk, 2)
 
 
+def wire_rx_bit(ui: int) -> int:
+    """ui_in[7] = wire_rx."""
+    return (ui >> 7) & 1
+
+
+def wire_tx_bit(uo: int) -> int:
+    """uo_out[7] = wire_tx (only meaningful once run_ready)."""
+    return (uo >> 7) & 1
+
+
+def status_bits(uo: int) -> dict:
+    return {
+        "load_ack": (uo >> 0) & 1,
+        "run_ready": (uo >> 1) & 1,
+        "load_err": (uo >> 2) & 1,
+        "busy": (uo >> 3) & 1,
+        "wire_tx": (uo >> 7) & 1,
+    }
+
+
+async def set_wire_rx(dut, level: int):
+    """Drive wire_rx (ui_in[7]); keep lower LOAD bits clear for RUN I/O."""
+    dut.ui_in.value = (1 << 7) if level else 0
+
+
+async def sample_io(dut) -> dict:
+    uo = int(dut.uo_out.value)
+    ui = int(dut.ui_in.value)
+    return {
+        "ui_in": ui,
+        "uo_out": uo,
+        "wire_rx": wire_rx_bit(ui),
+        **status_bits(uo),
+    }
+
+
+def _insn(word: int) -> bytes:
+    return bytes((word & 0xFF, (word >> 8) & 0xFF))
+
+
+def make_rx_tx_loopback_image() -> bytes:
+    """E0 (P=CH0 RX): GET→ST scratch; E3 (P=CH1 TX): LD→PUT. Near JMP absolute PC.
+
+    Scratch byte at 0xF0. After LOAD, drive ui_in[7] and watch uo_out[7].
+    """
+    img = bytearray(512)
+    img[0:2] = b"JS"
+    img[2] = 1
+    img[3] = 0
+    img[4] = 512 & 0xFF
+    img[5] = (512 >> 8) & 0xFF
+    img[6] = crc8(bytes(img[0:6]))
+    img[7] = 4
+
+    # descriptors: entry_pc_lo/hi, channel_P, pad
+    img[0x08:0x0C] = bytes((0x40, 0x00, 0x00, 0x00))  # E0 @0x40 P=0
+    img[0x0C:0x10] = bytes((0x60, 0x00, 0x00, 0x00))  # E1 HALT
+    img[0x10:0x14] = bytes((0x62, 0x00, 0x00, 0x00))  # E2 HALT
+    img[0x14:0x18] = bytes((0x50, 0x00, 0x01, 0x00))  # E3 @0x50 P=1
+
+    # E0 @0x40: PM_GET; MOV X,ISR; ST 0xF0; JMP 0x40
+    e0 = _insn(0xC200) + _insn(0x9003) + _insn(0xD1F0) + _insn(0x0040)
+    img[0x40 : 0x40 + len(e0)] = e0
+
+    # E3 @0x50: LD 0xF0; MOV OSR,X; PM_PUT; JMP 0x50
+    e3 = _insn(0xD0F0) + _insn(0x9200) + _insn(0xC300) + _insn(0x0050)
+    img[0x50 : 0x50 + len(e3)] = e3
+
+    # E1/E2 HALT
+    img[0x60:0x62] = _insn(0x7000)
+    img[0x62:0x64] = _insn(0x7000)
+    return bytes(img)
+
+
 async def load_image(dut, image: bytes):
     """Host LOAD handshake: req, stream bytes with stb, then done."""
     # load_req=1
@@ -197,3 +271,37 @@ async def test_isa_pm_put_tx(dut):
     assert int(eng0.fault.value) == 0, "engine faulted"
     assert (int(dut.uo_out.value) >> 7) & 1 == 1, f"expected wire_tx high, uo={int(dut.uo_out.value):#x}"
     assert int(eng0.halted.value) == 1
+
+
+@cocotb.test()
+async def test_io_rx_tx_loopback(dut):
+    """After LOAD, drive wire_rx (ui_in[7]) and observe wire_tx (uo_out[7]) follow."""
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    status = await load_image(dut, make_rx_tx_loopback_image())
+    assert status & 0x2, f"expected run_ready, status={status:#x}"
+    assert not (status & 0x4)
+
+    # Leave LOAD pins; only wire_rx matters in RUN
+    await set_wire_rx(dut, 0)
+    await ClockCycles(dut.clk, 800)
+    s0 = await sample_io(dut)
+    dut._log.info("rx=0 sample %s", s0)
+    assert s0["run_ready"] == 1
+    assert s0["wire_rx"] == 0
+    assert s0["wire_tx"] == 0, f"TX should follow RX low, got {s0}"
+
+    await set_wire_rx(dut, 1)
+    await ClockCycles(dut.clk, 800)
+    s1 = await sample_io(dut)
+    dut._log.info("rx=1 sample %s", s1)
+    assert s1["wire_rx"] == 1
+    assert s1["wire_tx"] == 1, f"TX should follow RX high, got {s1}"
+
+    await set_wire_rx(dut, 0)
+    await ClockCycles(dut.clk, 800)
+    s2 = await sample_io(dut)
+    dut._log.info("rx=0 again sample %s", s2)
+    assert s2["wire_tx"] == 0, f"TX should return low, got {s2}"
