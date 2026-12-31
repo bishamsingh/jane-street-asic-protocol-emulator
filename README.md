@@ -7,7 +7,7 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
 ## Docs
 
 - [DESIGN.md](docs/DESIGN.md) — architecture, ISA, interfaces, and PR plan
-- [SETUP.md](SETUP.md) — local Mac tooling (Python/uv, LibreLane, Colima, PDK, KLayout)
+- [SETUP.md](SETUP.md) — local tooling (Python/uv, LibreLane, Docker/Colima, PDK, KLayout)
 - [memory.md](memory.md) — short project memory / hand-off notes
 - [docs/info.md](docs/info.md) — Tiny Tapeout datasheet text
 

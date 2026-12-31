@@ -1,30 +1,39 @@
-# Setup so far
+# Setup
+
+Local tooling notes for building and simulating this Tiny Tapeout IHP CMOS5L project.
 
 ## Repo
 
-1. Cloned Tiny Tapeout IHP template (`ttihp-verilog-template`, branch `cmos5l`) into this directory.
-2. Retargeted remotes: `origin` → `bishamsingh/jane-street-asic-protocol-emulator`, `upstream` → Tiny Tapeout template; merged `origin/main` design hand-off.
-3. Cloned `tt-support-tools` into `./tt/` on branch **`ihp-sg13cmos5l`** (gitignored; needed for `--manual-pdk` / `--ihp`).
-4. Filled `info.yaml` (title, author, description); generated `src/user_config.json` (gitignored).
+1. Clone this repository.
+2. Optional: add the Tiny Tapeout IHP Verilog template as `upstream` for template updates.
+3. Clone [`tt-support-tools`](https://github.com/TinyTapeout/tt-support-tools) into `./tt/` on branch **`ihp-sg13cmos5l`** (path is gitignored; needed for `--manual-pdk` / `--ihp`).
+4. Fill or review `info.yaml`; generate `src/user_config.json` with the TT tooling when needed (that file is gitignored).
 
 ## Tooling
 
-1. Installed `uv` and CPython **3.12** (`~/ttsetup/venv`). Homebrew’s Python 3.15 is too new for TT deps.
-2. Installed `tt/requirements.txt`, cocotb test deps, and LibreLane **`3.1.0.dev3`**.
-3. Env helper: `source ~/ttsetup/env.sh` (PDK `ihp-sg13cmos5l`, Homebrew lib path for cairo).
+1. Use Python **3.12** (newer Homebrew Pythons may not satisfy Tiny Tapeout deps). A dedicated venv is recommended, for example `~/ttsetup/venv`.
+2. Install `tt/requirements.txt`, cocotb test deps, and LibreLane (this project has used **`3.1.0.dev3`**).
+3. Export `PDK_ROOT` / `PDK` for `ihp-sg13cmos5l`. An env helper script that also sets library paths for cairo is convenient before running TT tools.
 
-## Homebrew (as `local-user`)
+## System packages (example)
+
+On macOS with Homebrew:
 
 ```bash
-sudo -u local-user /opt/homebrew/bin/brew install \
-  libpng qhull cairo pkg-config icarus-verilog colima docker
+brew install libpng qhull cairo pkg-config icarus-verilog colima docker
 ```
 
 ## Docker
 
-- Started **Colima as `local-user`** (`colima start`) so this account owns the Docker socket.
-- Context: `colima`. Socket: `~/.colima/default/docker.sock`.
-- Removed `credsStore: desktop` from `~/.docker/config.json` (Desktop helper missing under Colima); pulled `ghcr.io/librelane/librelane:3.1.0.dev3`.
+LibreLane runs in Docker. On macOS, Colima is a common runtime:
+
+```bash
+colima start
+docker context use colima
+docker pull ghcr.io/librelane/librelane:3.1.0.dev3
+```
+
+If the Docker credential helper from Docker Desktop is missing under Colima, remove or adjust `credsStore` in `~/.docker/config.json`.
 
 ## PDK
 
@@ -34,13 +43,13 @@ curl -sL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/ihp-cmos5l/
 # installs into $PDK_ROOT (ihp-sg13cmos5l)
 ```
 
-## Verified
+## Verified locally
 
-- RTL sim: `cd test && make -B` → pass (Loader / Timing / pin managers / N=4 engines / E2E demo).
-- Prefer `python ./tt/tt_tool.py --ihp ...` (not `--pdk`; keeps cairo dylib path).
-- **Harden (8×4 + 8 KB SRAM):** Antenna / LVS **Passed** (Magic DRC skipped for SRAM macros, as in the TT CMOS5L SRAM example; Tiny Tapeout precheck uses KLayout). Shared Memory = `RM_IHPSG13_1P_2048x32_c2_bm_bist`. PDN via `librelane_plugin_sram_pdn.py`. Views under `runs/wokwi/final/` (gitignored); preview `docs/harden/tt_um_bishamsingh_proto_emu.png`.
-- Top module `tt_um_bishamsingh_proto_emu`; tiles `8x4` in `info.yaml` / `src/user_config.json`.
-- KLayout **0.30.12** installed to `~/Applications/klayout.app`; CLI symlink `~/.local/bin/klayout`.
+- RTL sim: `cd test && make -B`
+- Prefer `python ./tt/tt_tool.py --ihp ...` (not `--pdk`) when cairo dylib paths matter on macOS.
+- **Harden (8×4 + 8 KB SRAM):** Antenna / LVS passed in prior runs (Magic DRC skipped for SRAM macros, as in the TT CMOS5L SRAM example; Tiny Tapeout precheck uses KLayout). Shared Memory = `RM_IHPSG13_1P_2048x32_c2_bm_bist`. PDN via `librelane_plugin_sram_pdn.py`. Views under `runs/wokwi/final/` (gitignored); preview `docs/harden/tt_um_bishamsingh_proto_emu.png`.
+- Top module `tt_um_bishamsingh_proto_emu`; tiles `8x4` in `info.yaml`.
+- KLayout is useful for inspecting GDS; install from the vendor packages for your OS.
 
 ## Soft CPU note
 
@@ -48,7 +57,7 @@ PicoRV32 was explored briefly and removed. The tapeout path is the sequencer + h
 
 ## Tiny Tapeout Explorer (post-harden)
 
-After GDS exists: open https://gds-explorer.tinytapeout.com/ → **Load Local GDS/OAS** → `runs/wokwi/final/gds/tt_um_bishamsingh_proto_emu.gds`. Prefer PDK **`ihp-sg13cmos5l`** if listed (featured demos often use `ihp-sg13g2`). Switch-level sim on this ~100k-instance design will be very slow — use for layout smoke only; cocotb remains functional truth. **Commander** (demoboard) is post-silicon.
+After GDS exists: open https://gds-explorer.tinytapeout.com/ → **Load Local GDS/OAS** → `runs/wokwi/final/gds/tt_um_bishamsingh_proto_emu.gds`. Prefer PDK **`ihp-sg13cmos5l`** if listed. Switch-level sim on this design is very slow — use for layout smoke only; cocotb remains functional truth. **Commander** (demoboard) is post-silicon.
 
 ## CI notes (GDS workflow)
 
