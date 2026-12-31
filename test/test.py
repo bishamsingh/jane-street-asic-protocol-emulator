@@ -131,3 +131,46 @@ async def test_load_golden_bin(dut):
     status = await load_image(dut, img)
     assert status & 0x2, f"expected run_ready for golden, status={status:#x}"
     assert not (status & 0x4)
+    # Engines fetch HALT and stop
+    await ClockCycles(dut.clk, 200)
+    for i in range(4):
+        eng = dut.user_project.g_eng[i].u_eng
+        assert int(eng.halted.value) == 1, f"engine {i} should halt on golden HALT"
+
+
+@cocotb.test()
+async def test_isa_pm_put_tx(dut):
+    """E0: SET X,1; MOV OSR,X; PM_PUT; HALT — with P=1 drives uo[7]."""
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Build 512-image with header + one program at 0x40
+    img = bytearray(512)
+    img[0:2] = b"JS"
+    img[2] = 1
+    img[3] = 0
+    img[4] = 0x00
+    img[5] = 0x02  # length 512
+    img[6] = crc8(bytes(img[0:6]))
+    img[7] = 1  # N=1 only E0
+    # E0 descriptor: entry 0x40, P=1
+    img[8] = 0x40
+    img[9] = 0x00
+    img[10] = 0x01
+    img[11] = 0x00
+    # Code at 0x40 (LE halfwords):
+    # SET X,1  = 0x8001 -> 01 80
+    # MOV OSR,X = 0x9200 -> 00 92
+    # PM_PUT    = 0xC300 -> 00 C3
+    # HALT      = 0x7000 -> 00 70
+    code = bytes([0x01, 0x80, 0x00, 0x92, 0x00, 0xC3, 0x00, 0x70])
+    img[0x40 : 0x40 + len(code)] = code
+
+    status = await load_image(dut, bytes(img))
+    assert status & 0x2, f"run_ready expected, {status:#x}"
+    await ClockCycles(dut.clk, 400)
+    eng0 = dut.user_project.g_eng[0].u_eng
+    assert int(eng0.fault.value) == 0, "engine faulted"
+    assert (int(dut.uo_out.value) >> 7) & 1 == 1, f"expected wire_tx high, uo={int(dut.uo_out.value):#x}"
+    assert int(eng0.halted.value) == 1

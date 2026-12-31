@@ -32,6 +32,7 @@ module image_loader #(
     output reg                      run_ready,
     output reg                      load_err,
     output reg                      load_busy,
+    output wire [7:0]               image_n,
 
     output reg                      mem_wr_en,
     output reg  [$clog2(DEPTH)-1:0] mem_wr_addr,
@@ -70,6 +71,8 @@ module image_loader #(
   wire               crc_ok   = (hdr6 == crc_acc);
   wire               n_ok     = (hdr7 >= 8'd1) && (hdr7 <= NUM_ENGINES[7:0]);
   wire               min_bytes_ok = (wr_count >= 16'd8);
+
+  assign image_n = hdr7;
 
   function automatic [7:0] crc8_update;
     input [7:0] crc_in;

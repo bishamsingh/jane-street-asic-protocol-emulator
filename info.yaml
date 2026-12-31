@@ -17,6 +17,9 @@ project:
     - "image_loader.v"
     - "timing_unit.v"
     - "pin_manager.v"
+    - "mem_arbiter.v"
+    - "pm_arbiter.v"
+    - "engine.v"
     - "project.v"
 
 # Pinout — LOAD path now; RX/TX used when engines land.
