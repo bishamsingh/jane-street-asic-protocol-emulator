@@ -68,6 +68,7 @@ KNOWN_TOP_KEYS = {
     "protocol",
     "description",
     "interface_type",
+    "engine_roles",  # optional role labels for multi-engine images
     *REQUIRED_LAYERS,
 }
 

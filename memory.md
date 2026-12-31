@@ -29,7 +29,8 @@ Use shared tables (`LD_TBL`), multi-engine split (RX / parse / check / respond),
 - RTL: Loader + Memory + Timing + pin manager + **engines ×4** (ISA) + mem/pm arbiters.
 - Compiler: production `tools/json_to_binary.py` + golden `protocols/uart_request_response.bin`.
 - Protocol JSON set: UART, SPI, I2C (starters) + USB LS / 10M Ethernet (stretch stubs).
-- Cocotb: load paths + golden HALT + ISA PM_PUT→TX — pass.
+- Internal payload authoring: `protocols/market_order_toy.json` + `MARKET_ORDER_MAP.md` (toy book @ `0x0400`).
+- Cocotb: load paths + golden + all bins + RX/TX loopback — pass.
 
 ## Constraints
 ~32k cells; all digital; volatile Memory; 50 MHz `clk`; no PLL.

@@ -1,0 +1,119 @@
+{
+  "protocol": "market_order_toy_v1",
+  "description": "Toy market-data reader + order reader + book/matcher + ack TX over UART framing (internal payload; map in MARKET_ORDER_MAP.md)",
+  "interface_type": "uart",
+
+  "engine_roles": {
+    "E0": "market_data_reader",
+    "E1": "order_command_reader",
+    "E2": "book_matcher",
+    "E3": "ack_tx"
+  },
+
+  "1_physical_timing": {
+    "baud_rate": 115200,
+    "data_bits": 8,
+    "parity": "none",
+    "stop_bits": 1,
+    "idle_line_state": 1,
+    "sample_point_percent": 50,
+    "inter_frame_gap_bit_times": 2
+  },
+
+  "2_framing": {
+    "start_condition": "uart_start_bit",
+    "length_determination": "fixed",
+    "fixed_payload_bytes": 16,
+    "end_condition": "uart_stop_bit",
+    "note": "16-byte frames leave room for type + symbol + px/qty + crc"
+  },
+
+  "3_error_detection": {
+    "method": "crc8",
+    "polynomial": "0x07",
+    "initial_value": "0x00",
+    "placement": "last_byte_of_frame",
+    "coverage": "all_payload_bytes_except_crc"
+  },
+
+  "4_higher_level_behaviour": {
+    "states": ["idle", "md_rx", "order_rx", "book_update", "match", "ack_tx"],
+    "memory_map_doc": "MARKET_ORDER_MAP.md",
+    "toy_book": {
+      "base": "0x0400",
+      "symbols": 8,
+      "levels_per_side": 4,
+      "sides": ["bid", "ask"]
+    },
+    "recognized_messages": [
+      {
+        "name": "md_tick",
+        "match": { "byte0": "0x10" },
+        "extract_fields": [
+          { "name": "symbol", "offset": 1, "length": 1 },
+          { "name": "side", "offset": 2, "length": 1 },
+          { "name": "price", "offset": 3, "length": 2 },
+          { "name": "qty", "offset": 5, "length": 2 },
+          { "name": "seq", "offset": 7, "length": 2 }
+        ],
+        "engine": "E0",
+        "next_state": "book_update",
+        "action": "update_toy_book_level"
+      },
+      {
+        "name": "order_new",
+        "match": { "byte0": "0x20" },
+        "extract_fields": [
+          { "name": "symbol", "offset": 1, "length": 1 },
+          { "name": "side", "offset": 2, "length": 1 },
+          { "name": "price", "offset": 3, "length": 2 },
+          { "name": "qty", "offset": 5, "length": 2 },
+          { "name": "client_id", "offset": 7, "length": 2 }
+        ],
+        "engine": "E1",
+        "next_state": "match",
+        "action": "try_match_then_rest"
+      },
+      {
+        "name": "order_cancel",
+        "match": { "byte0": "0x21" },
+        "extract_fields": [
+          { "name": "symbol", "offset": 1, "length": 1 },
+          { "name": "client_id", "offset": 2, "length": 2 }
+        ],
+        "engine": "E1",
+        "next_state": "book_update",
+        "action": "remove_resting"
+      },
+      {
+        "name": "ack_accept",
+        "match": { "byte0": "0xA0" },
+        "engine": "E3",
+        "direction": "tx",
+        "response": {
+          "template": ["0xA0", "{client_id}", "{symbol}", "{status}", "{crc}"]
+        }
+      },
+      {
+        "name": "ack_fill",
+        "match": { "byte0": "0xA1" },
+        "engine": "E3",
+        "direction": "tx",
+        "response": {
+          "template": ["0xA1", "{client_id}", "{symbol}", "{price}", "{qty}", "{crc}"]
+        }
+      },
+      {
+        "name": "ack_reject",
+        "match": { "byte0": "0xA2" },
+        "engine": "E3",
+        "direction": "tx",
+        "response": {
+          "template": ["0xA2", "{client_id}", "{reason}", "{crc}"]
+        }
+      }
+    ],
+    "default_action": "ignore_and_return_to_idle",
+    "timeout_bit_times": 200
+  }
+}
