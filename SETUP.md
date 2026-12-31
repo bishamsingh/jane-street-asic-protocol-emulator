@@ -38,7 +38,7 @@ curl -sL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/ihp-cmos5l/
 
 - RTL sim: `cd test && make -B` → pass (Loader / Timing / pin managers / N=4 engines / E2E demo).
 - Prefer `python ./tt/tt_tool.py --ihp ...` (not `--pdk`; keeps cairo dylib path).
-- **Harden (8×4 proto_emu):** LibreLane Classic on IHP `ihp-sg13cmos5l` — Antenna / LVS / Magic DRC **Passed**. Views under `runs/wokwi/final/` (gitignored). Resume mid-flow with LibreLane `--from OpenROAD.DetailedRouting -c OPENROAD_THREADS=N` (keep `runs/wokwi`; `tt_tool --harden` does not forward `-c`).
+- **Harden (8×4 proto_emu):** LibreLane Classic on IHP `ihp-sg13cmos5l`. Shared Memory is **8192 B** via `RM_IHPSG13_1P_2048x32_c2_bm_bist` (see `src/config.json` MACROS + `librelane_plugin_sram_pdn.py`). Resume mid-flow with LibreLane `--from … -c OPENROAD_THREADS=N` (keep `runs/wokwi`; `tt_tool --harden` does not forward `-c`).
 - Top module `tt_um_bishamsingh_proto_emu`; tiles `8x4` in `info.yaml` / `src/user_config.json`.
 - KLayout **0.30.12** installed to `~/Applications/klayout.app`; CLI symlink `~/.local/bin/klayout`.
 

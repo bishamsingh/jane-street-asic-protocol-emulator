@@ -475,10 +475,10 @@ Behaviour:
 | Parameter | Locked value | Shrink path |
 |-----------|--------------|-------------|
 | **Engine count N** | **4** | Drop to **3** only if synthesis / place-and-route is tight after a working N=4 demo |
-| **Shared Memory depth** | **512 B** (9-bit byte address) | Fall back to **256 B** only if FF / SRAM-equivalent count hurts the ~32k-cell envelope |
+| **Shared Memory depth** | **8192 B** (13-bit byte address) via IHP `RM_IHPSG13_1P_2048x32` 1P SRAM | Compiler owns the map (code / tables / scratch). LOAD vs RUN time-mux onto one port. |
 | **RTL parameter** | `NUM_ENGINES = 4` | Image header field `N` must satisfy `N ≤ NUM_ENGINES`; unused engines sit in `HALT` |
 
-**Policy:** lock **N=4** and **MEM=512 B** now. Do not shrink preemptively. Shrink only after area (or timing closure) forces it. Prefer a successful N=4 / 512 B demo before considering N=5; allow N=5 only if post-N=4 utilization stays below ~60%.
+**Policy:** lock **N=4** and **MEM=8192 B** (SRAM). The compiler assigns code, tables, and scratch within that space; engines do not malloc. Prefer filling the map with useful image content over leaving the die as FF filler.
 
 ### Why N=4
 
@@ -499,13 +499,13 @@ N=3 collapses check/respond with TX (or framing with check) and raises IRQ / scr
 
 RTL instantiates a fixed array sized by `NUM_ENGINES`. The Loader / run-ready path reads header `N` and requires `N ≤ NUM_ENGINES`. Engines `N … NUM_ENGINES-1` are held in `HALT` (no fetch, no PM requests). Compilers targeting fewer engines simply emit a smaller header `N` and leave the spare engines halted.
 
-### Why 512 B (9-bit addr)
+### Why 8192 B (SRAM)
 
-16-bit instructions need room for four modest programs plus tables and scratch. A 256 B image is workable for a minimal request/response demo but leaves little headroom once timing/pin tables and per-engine code grow. 512 B (address `[8:0]`) is the default; 256 B remains the documented fallback if memory flops dominate area after first harden.
+Flip-flop RAM at 512 B left most of the 8×4 die as filler. An IHP **2048×32** single-port SRAM gives the compiler **8 KB** for programs, tables, and scratch (~16×), while LOAD/RUN phasing means one physical port is enough. Private engine state (`X`/`Y`/`OSR`/`ISR`/…) stays in small regs; Shared Memory holds the image and volatile workspace the **compiler** places.
 
-### Memory map sketch (512 B — proposed bases)
+### Memory map sketch (8192 B — proposed bases)
 
-Bases below are **proposals** for compiler and RTL to share. Exact region base addresses must be locked with the final image header layout (see shared image header / blob offsets). Totals must remain 512 B; a 256 B fallback would compress code and scratch first.
+Bases below are **proposals** for compiler and RTL to share. Exact region base addresses must be locked with the final image header layout. Low addresses keep the small demo image working; the rest is compiler-owned scratch/code headroom.
 
 ```text
 Offset    Size    Region
@@ -521,7 +521,7 @@ Offset    Size    Region
 0x180    128 B    Scratch + LD_TBL tables
                   shared coordination, extract/match helpers
 ------    ----
-0x200             end (512 B)
+0x2000            end (8192 B)
 ```
 
 Byte addressing; instruction fetch uses halfword pairs (`PC` indexes 16-bit words inside the code region). `LD` / `ST` / `LD_TBL` use absolute or table-relative byte addresses within this map. Unused header descriptor slots for halted engines may be zeroed.
@@ -530,11 +530,11 @@ Byte addressing; instruction fetch uses halfword pairs (`PC` indexes 16-bit word
 
 ### Open item (do not defer past header freeze)
 
-Exact region base addresses (and any length fields that relocate code vs scratch) must be fixed when the image header layout is finalized. Until then, treat `0x00` / `0x20` / `0x40` / `0x180` as the working sketch for Compiler, Loader checks, and Memory decode. RTL Memory is parameterized by depth (512 default); address width follows (`$clog2(DEPTH)`).
+Exact region base addresses (and any length fields that relocate code vs scratch) must be fixed when the image header layout is finalized. Until then, treat `0x00` / `0x20` / `0x40` / `0x180` as the working sketch for the low image; bytes above the demo image through `0x1FFF` are compiler-owned scratch/code. RTL Memory depth default is **8192**; address width follows (`$clog2(DEPTH)`).
 
 ### Summary
 
-- **Lock:** `NUM_ENGINES=4`, Memory **512 B**, header `N ≤ NUM_ENGINES`, unused → `HALT`.
+- **Lock:** `NUM_ENGINES=4`, Memory **8192 B** (SRAM), header `N ≤ NUM_ENGINES`, unused → `HALT`.
 - **Shrink only under area pressure:** N→3 or MEM→256 B after measured need—not before.
 - **N=5** only if utilization after an N=4 demo remains comfortably low (~&lt;60%).
 - **Tie** proposed bases `0x00`, `0x20`, `0x40`, `0x180` to the final shared-image header layout.

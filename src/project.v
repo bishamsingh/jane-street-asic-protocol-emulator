@@ -19,7 +19,7 @@ module tt_um_bishamsingh_proto_emu (
     input  wire       rst_n
 );
 
-  localparam integer DEPTH       = 512;
+  localparam integer DEPTH       = 8192;
   localparam integer NUM_ENGINES = 4;
   localparam integer AW          = $clog2(DEPTH);
 
@@ -68,7 +68,7 @@ module tt_um_bishamsingh_proto_emu (
       (image_n > NUM_ENGINES[7:0]) ? NUM_ENGINES[3:0] : image_n[3:0];
 
   shared_mem #(.DEPTH(DEPTH)) u_mem (
-      .clk(clk), .rst_n(rst_n),
+      .clk(clk), .rst_n(rst_n), .run_ready(run_ready),
       .a_wr_en(a_wr_en), .a_wr_addr(a_wr_addr), .a_wr_data(a_wr_data),
       .a_rd_addr(a_rd_addr), .a_rd_data(a_rd_data),
       .b_wr_en(b_wr_en), .b_wr_addr(b_addr), .b_wr_data(b_wdata),

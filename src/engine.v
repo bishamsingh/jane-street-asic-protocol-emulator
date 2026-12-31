@@ -13,7 +13,7 @@
 `default_nettype none
 
 module engine #(
-  parameter integer DEPTH     = 512,
+  parameter integer DEPTH     = 8192,
   parameter integer ENGINE_ID = 0
 ) (
   input  wire clk,

@@ -23,9 +23,9 @@ Use shared tables (`LD_TBL`), multi-engine split (RX / parse / check / respond),
 16-bit ops; regs X,Y + OSR/ISR; PM_* via pin managers; Timing ticks; IRQ between engines; optional `CRC8`. Soft CPU rejected.
 
 ## Status
-- Repo: `bishamsingh/jane-street-asic-protocol-emulator`; top `tt_um_bishamsingh_proto_emu` with Loader + 512 B Shared Memory.
+- Repo: `bishamsingh/jane-street-asic-protocol-emulator`; top `tt_um_bishamsingh_proto_emu` with Loader + **8192 B** Shared Memory (IHP 1P SRAM).
 - DESIGN rewritten to Loader + shared image + pin managers + Timing + N engines + ISA.
-- DESIGN locks: ISA encodings, pin channels, N=4 / MEM=512 B, CRC8 keep, JSON→image map.
+- DESIGN locks: ISA encodings, pin channels, N=4 / MEM=8192 B (SRAM), CRC8 keep, JSON→image map; compiler owns layout.
 - RTL: Loader + Memory + Timing + pin manager + **engines ×4** (ISA) + mem/pm arbiters.
 - Compiler: production `tools/json_to_binary.py` + golden `protocols/simple_request_response.bin`.
 - Cocotb: load paths + golden HALT + ISA PM_PUT→TX — pass.

@@ -16,7 +16,7 @@
 `default_nettype none
 
 module image_loader #(
-    parameter integer DEPTH       = 512,
+    parameter integer DEPTH       = 8192,
     parameter integer NUM_ENGINES = 4,
     parameter [7:0]   IMG_VERSION = 8'd1
 ) (
@@ -62,6 +62,7 @@ module image_loader #(
   reg [7:0]          hdr0, hdr1, hdr2, hdr3, hdr4, hdr5, hdr6, hdr7;
   reg [2:0]          chk_idx;
   reg [7:0]          crc_acc;
+  reg [1:0]          chk_wait; // SRAM pipe: settle before sampling mem_rd_data
 
   wire [15:0]        hdr_len = {hdr5, hdr4};
   wire               len_ok =
@@ -103,6 +104,7 @@ module image_loader #(
       wr_count    <= 16'd0;
       stb_q       <= 1'b0;
       chk_idx     <= 3'd0;
+      chk_wait    <= 2'd0;
       crc_acc     <= 8'h00;
       hdr0 <= 8'h00; hdr1 <= 8'h00; hdr2 <= 8'h00; hdr3 <= 8'h00;
       hdr4 <= 8'h00; hdr5 <= 8'h00; hdr6 <= 8'h00; hdr7 <= 8'h00;
@@ -132,6 +134,7 @@ module image_loader #(
             load_ack    <= 1'b0;
             load_busy   <= 1'b1;
             chk_idx     <= 3'd0;
+            chk_wait    <= 2'd0;
             crc_acc     <= 8'h00;
             mem_rd_addr <= {AW{1'b0}};
             state       <= S_CHECK0;
@@ -150,9 +153,15 @@ module image_loader #(
           state     <= S_READY;
         end
 
+        // Wait for SRAM input-reg + macro + byte extract before sampling
         S_CHECK0: begin
           load_busy <= 1'b1;
-          state     <= S_CHECK1;
+          if (chk_wait >= 2'd2) begin
+            chk_wait <= 2'd0;
+            state    <= S_CHECK1;
+          end else begin
+            chk_wait <= chk_wait + 2'd1;
+          end
         end
 
         S_CHECK1: begin
@@ -173,6 +182,7 @@ module image_loader #(
           end else begin
             chk_idx     <= chk_idx + 1'b1;
             mem_rd_addr <= mem_rd_addr + 1'b1;
+            chk_wait    <= 2'd0;
             state       <= S_CHECK0;
           end
         end

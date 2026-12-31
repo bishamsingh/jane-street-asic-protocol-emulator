@@ -13,6 +13,7 @@ project:
   top_module:  "tt_um_bishamsingh_proto_emu"
 
   source_files:
+    - "sram_bb.v"
     - "shared_mem.v"
     - "image_loader.v"
     - "timing_unit.v"

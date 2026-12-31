@@ -11,9 +11,7 @@ You can also include images in this folder and reference them in the markdown. E
 
 Reprogrammable wire-protocol emulator for the Jane Street Tiny Tapeout competition.
 
-Host-loaded shared machine-code image (JSON → compiler → `.bin`). On-chip: Loader, Shared Memory (512 B), and (next) Timing unit, pin managers, and N=4 PIO-class engines. See `docs/DESIGN.md`.
-
-Current RTL: top `tt_um_bishamsingh_proto_emu` with Loader + Shared Memory and LOAD pin handshake.
+Host-loaded shared machine-code image (JSON → compiler → `.bin`). On-chip: Loader, Shared Memory (**8192 B** IHP SRAM), Timing, pin managers, and N=4 engines. The compiler assigns code/tables/scratch in that map. See `docs/DESIGN.md`.
 
 ## How to test
 

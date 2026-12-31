@@ -4,12 +4,15 @@
  *
  * Round-robin memory arbiter (N=4 fixed) → shared_mem port B.
  * Yosys-friendly: no unpacked array ports.
+ *
+ * After presenting addr/we, waits for the SRAM byte pipe
+ * (input reg + macro + byte extract) before pulsing ack.
  */
 
 `default_nettype none
 
 module mem_arbiter #(
-    parameter integer DEPTH = 512
+    parameter integer DEPTH = 8192
 ) (
     input  wire                     clk,
     input  wire                     rst_n,
@@ -36,20 +39,22 @@ module mem_arbiter #(
 
   reg [1:0]   rr;
   reg         pending;
+  reg [1:0]   pend_cnt;
   reg         holdoff;
   reg [1:0]   gid;
   reg [3:0]   ack_r;
+  reg         we_hold;
 
   integer i;
-  reg [1:0] pick;
-  reg       found;
+  reg [1:0]    pick;
+  reg          found;
   reg [AW-1:0] pick_addr;
   reg [7:0]    pick_wdata;
   reg          pick_we;
 
   always @(*) begin
-    found = 1'b0;
-    pick  = rr;
+    found      = 1'b0;
+    pick       = rr;
     pick_addr  = addr0;
     pick_wdata = wdata0;
     pick_we    = we[0];
@@ -71,33 +76,45 @@ module mem_arbiter #(
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      rr      <= 2'd0;
-      pending <= 1'b0;
-      holdoff <= 1'b0;
-      gid     <= 2'd0;
-      ack_r   <= 4'b0;
-      b_wr_en <= 1'b0;
-      b_addr  <= {AW{1'b0}};
-      b_wdata <= 8'h00;
+      rr       <= 2'd0;
+      pending  <= 1'b0;
+      pend_cnt <= 2'd0;
+      holdoff  <= 1'b0;
+      gid      <= 2'd0;
+      ack_r    <= 4'b0;
+      b_wr_en  <= 1'b0;
+      b_addr   <= {AW{1'b0}};
+      b_wdata  <= 8'h00;
+      we_hold  <= 1'b0;
     end else begin
       ack_r   <= 4'b0;
       b_wr_en <= 1'b0;
       if (!enable) begin
-        pending <= 1'b0;
-        holdoff <= 1'b0;
+        pending  <= 1'b0;
+        pend_cnt <= 2'd0;
+        holdoff  <= 1'b0;
+        we_hold  <= 1'b0;
       end else if (pending) begin
-        ack_r[gid] <= 1'b1;
-        pending    <= 1'b0;
-        holdoff    <= 1'b1;
+        if (pend_cnt != 2'd0) begin
+          pend_cnt <= pend_cnt - 2'd1;
+          b_wr_en  <= we_hold; // hold write for input-reg capture
+        end else begin
+          ack_r[gid] <= 1'b1;
+          pending    <= 1'b0;
+          holdoff    <= 1'b1;
+          we_hold    <= 1'b0;
+        end
       end else if (holdoff) begin
         holdoff <= 1'b0;
       end else if (found) begin
-        pending <= 1'b1;
-        gid     <= pick;
-        b_addr  <= pick_addr;
-        b_wdata <= pick_wdata;
-        b_wr_en <= pick_we;
-        rr      <= pick + 2'd1;
+        pending  <= 1'b1;
+        pend_cnt <= 2'd2;
+        gid      <= pick;
+        b_addr   <= pick_addr;
+        b_wdata  <= pick_wdata;
+        b_wr_en  <= pick_we;
+        we_hold  <= pick_we;
+        rr       <= pick + 2'd1;
       end
     end
   end
