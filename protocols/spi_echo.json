@@ -1,0 +1,54 @@
+{
+  "protocol": "spi_echo_v1",
+  "description": "SPI mode-0 slave byte echo: RX frame → mailbox → TX frame on MISO",
+  "interface_type": "spi",
+
+  "use_library": {
+    "name": "spi",
+    "entry": "slave_echo_byte"
+  },
+
+  "1_physical_timing": {
+    "baud_rate": 1000000,
+    "sck_hz": 1000000,
+    "spi_mode": 0,
+    "bit_order": "msb_first",
+    "data_bits": 8,
+    "cs_active": "low",
+    "idle_line_state": 0,
+    "sample_point_percent": 50,
+    "inter_frame_gap_bit_times": 8,
+    "cs_setup_bit_times": 1,
+    "cs_hold_bit_times": 1
+  },
+
+  "2_framing": {
+    "start_condition": "cs_assert",
+    "length_determination": "byte",
+    "end_condition": "cs_deassert",
+    "word_size_bits": 8,
+    "note": "CH5 composite: CS=ui[6] SCLK=ui[5] MOSI=ui[4] MISO=uo[6]"
+  },
+
+  "3_error_detection": {
+    "method": "none",
+    "polynomial": "0x07",
+    "initial_value": "0x00",
+    "placement": "none",
+    "coverage": "none"
+  },
+
+  "4_higher_level_behaviour": {
+    "role": "slave",
+    "states": ["rx_byte", "tx_echo"],
+    "recognized_messages": [
+      {
+        "name": "any_byte",
+        "match": { "byte0": "*" },
+        "engine": "E0",
+        "action": "spi.slave_echo_byte"
+      }
+    ],
+    "default_action": "spi.slave_echo_byte"
+  }
+}

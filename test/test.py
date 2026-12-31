@@ -72,12 +72,18 @@ def wire_tx_bit(uo: int) -> int:
     return (uo >> 7) & 1
 
 
+def spi_miso_bit(uo: int) -> int:
+    """uo_out[6] = SPI MISO (CH5 PUT; only meaningful once run_ready)."""
+    return (uo >> 6) & 1
+
+
 def status_bits(uo: int) -> dict:
     return {
         "load_ack": (uo >> 0) & 1,
         "run_ready": (uo >> 1) & 1,
         "load_err": (uo >> 2) & 1,
         "busy": (uo >> 3) & 1,
+        "spi_miso": (uo >> 6) & 1,
         "wire_tx": (uo >> 7) & 1,
     }
 
@@ -85,6 +91,46 @@ def status_bits(uo: int) -> dict:
 async def set_wire_rx(dut, level: int):
     """Drive wire_rx (ui_in[7]); keep lower LOAD bits clear for RUN I/O."""
     dut.ui_in.value = (1 << 7) if level else 0
+
+
+# SPI mode-0 slave pins (pin_manager CH5): CS=ui[6], SCLK=ui[5], MOSI=ui[4], MISO=uo[6]
+# Half-period must cover engine poll+sample (PM_GET path ~tens of cycles).
+SPI_HALF_CYCLES = 200
+
+
+def _spi_ui(cs: int, sclk: int, mosi: int) -> int:
+    """Pack SPI host drives; LOAD bits and UART RX left clear."""
+    return ((cs & 1) << 6) | ((sclk & 1) << 5) | ((mosi & 1) << 4)
+
+
+async def spi_idle(dut):
+    """CS high, SCLK low, MOSI low."""
+    dut.ui_in.value = _spi_ui(1, 0, 0)
+    await ClockCycles(dut.clk, 4)
+
+
+async def spi_host_xfer_byte(
+    dut,
+    mosi_byte: int,
+    half_cycles: int = SPI_HALF_CYCLES,
+) -> int:
+    """Mode-0 master xfer: drive MOSI, sample MISO on rising SCLK. Returns MISO byte."""
+    miso_bits = []
+    dut.ui_in.value = _spi_ui(0, 0, 0)  # CS low, SCLK idle low
+    await ClockCycles(dut.clk, half_cycles * 2)
+    for i in range(7, -1, -1):
+        mosi = (mosi_byte >> i) & 1
+        dut.ui_in.value = _spi_ui(0, 0, mosi)
+        await ClockCycles(dut.clk, half_cycles)  # setup while SCLK low
+        dut.ui_in.value = _spi_ui(0, 1, mosi)  # rising edge — sample MISO
+        await ClockCycles(dut.clk, 2)
+        miso_bits.append(spi_miso_bit(int(dut.uo_out.value)))
+        await ClockCycles(dut.clk, half_cycles - 2)
+        dut.ui_in.value = _spi_ui(0, 0, mosi)  # falling edge
+        await ClockCycles(dut.clk, half_cycles)
+    await spi_idle(dut)
+    await ClockCycles(dut.clk, half_cycles * 2)
+    return bits_to_byte_msb(miso_bits)
 
 
 async def sample_io(dut) -> dict:
@@ -617,6 +663,54 @@ async def test_uart_hello_world(dut):
     dut._log.info("uart echo got %r", text)
     assert_no_engine_fault(dut, 0, 3)
     assert text == msg, f"expected {msg!r}, got {text!r}"
+
+
+@cocotb.test()
+async def test_spi_slave_echo_byte(dut):
+    """SPI mode-0: host TX byte on MOSI, then clock out the same byte on MISO."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    root = Path(__file__).resolve().parents[1]
+    img = (root / "protocols" / "spi_echo.bin").read_bytes()
+    assert img[:2] == b"JS"
+    status = await load_image(dut, img)
+    assert status & 0x2, f"run_ready expected, {status:#x}"
+    assert not (status & 0x4)
+
+    await spi_idle(dut)
+    await ClockCycles(dut.clk, 200)
+
+    payload = 0xA5
+    # Frame 1: MOSI → mailbox (MISO ignored / likely 0)
+    _ = await spi_host_xfer_byte(dut, payload)
+
+    if is_rtl_hierarchy(dut):
+        saw = False
+        for _ in range(SPI_HALF_CYCLES * 40):
+            if peek_sram_byte(dut, 0x3C4) == 1:
+                saw = True
+                break
+            await ClockCycles(dut.clk, 1)
+        mb = peek_sram_byte(dut, 0x3C5)
+        dut._log.info("SPI RX mailbox %#x flag_seen=%s", mb, saw)
+        assert saw, "expected mailbox flag after MOSI frame"
+        assert mb == payload, f"mailbox {mb:#x} != {payload:#x}"
+        assert_no_engine_fault(dut, 0)
+    else:
+        dut._log.info("GL: skip mailbox peek; still check MISO echo frame")
+        await ClockCycles(dut.clk, SPI_HALF_CYCLES * 20)
+
+    # Frame 2: clock out echoed byte on MISO
+    got = await spi_host_xfer_byte(dut, 0x00)
+    dut._log.info("SPI echo MOSI=%#x MISO=%#x", payload, got)
+    assert got == payload, f"expected MISO {payload:#x}, got {got:#x}"
+    if is_rtl_hierarchy(dut):
+        assert_no_engine_fault(dut, 0)
+        assert peek_sram_byte(dut, 0x3C4) == 0, "flag should clear after TX frame"
 
 
 @cocotb.test()

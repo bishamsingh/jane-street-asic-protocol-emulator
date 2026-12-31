@@ -385,7 +385,7 @@ Reset / image-default bindings (image may rebind spare bits; see table layout):
 | **2** | `uio[7:0]` | bidir | LOAD data bus (8-bit parallel) |
 | **3** | `ui_in[0]` / `[1]` / `[2]` | in | LOAD: `load_req` / `load_done` / `load_stb` |
 | **4** | `uo_out[0]` / `[1]` / `[2]` / `[3]` | out | LOAD: `load_ack` / `run_ready` / `load_err` / `busy`; RUN status aliases of the same bits |
-| **5** | unbound | — | Spare |
+| **5** | SPI composite (v1 hardwired) | bidir | `PM_GET` → `{0,0,0,0,0,ui[6]=CS_n,ui[5]=SCLK,ui[4]=MOSI}`; `PM_PUT` → `uo[6]=MISO` |
 | **6** | unbound | — | Spare |
 | **7** | unbound | — | Spare |
 
@@ -393,7 +393,8 @@ Notes:
 
 - CH2 is one logical channel spanning the full `uio` byte (data + OE driven as a unit during LOAD).
 - CH3/CH4 pack multi-bit handshake into one channel each; `PM_GET` / `PM_PUT` transfer the packed field (LSB = bit index 0 of the binding).
-- Leftover TT bits (`ui_in[3:6]`, `uo_out[4:6]`, and any unused `uio` after rebind) may be claimed by CH5–7 via the image table.
+- CH5 is the SPI mode-0 slave port used by `tools/lib_spi.py` (`use_library` / `spi.slave_echo_byte`). Image pinchan may document it; RTL currently hardwires the packing above (full table decode still TBD).
+- Leftover TT bits (`ui_in[3]`, `uo_out[4:5]`, and any unused `uio` after rebind) may be claimed by CH6–7 via the image table later.
 - `clk`, `rst_n`, and `ena` are not channels.
 
 ### Pin-channel table (image)

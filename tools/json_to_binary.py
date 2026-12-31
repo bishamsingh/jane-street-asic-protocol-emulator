@@ -139,6 +139,7 @@ def _pinchan_byte1(default_level: int, sync: int) -> int:
 
 
 def default_pinchan(idle_level: int = 1) -> bytes:
+    """UART-oriented defaults: CH0 RX ui[7], CH1 TX uo[7], CH5–7 unbound."""
     rows = [
         (_pinchan_byte0(0b00, 0b00, 7, 0), _pinchan_byte1(idle_level, 1)),
         (_pinchan_byte0(0b01, 0b01, 7, 0), _pinchan_byte1(idle_level, 1)),
@@ -146,6 +147,30 @@ def default_pinchan(idle_level: int = 1) -> bytes:
         (_pinchan_byte0(0b00, 0b00, 0, 0), _pinchan_byte1(0, 0)),
         (_pinchan_byte0(0b01, 0b01, 0, 0), _pinchan_byte1(0, 0)),
         (_pinchan_byte0(0b11, 0b00, 0, 0), _pinchan_byte1(0, 0)),
+        (_pinchan_byte0(0b11, 0b00, 0, 0), _pinchan_byte1(0, 0)),
+        (_pinchan_byte0(0b11, 0b00, 0, 0), _pinchan_byte1(0, 0)),
+    ]
+    out = bytearray()
+    for b0, b1 in rows:
+        out.append(b0)
+        out.append(b1)
+    return bytes(out)
+
+
+def spi_pinchan(idle_level: int = 1) -> bytes:
+    """SPI mode-0 slave docs in image table; RTL hardcodes CH5 composite.
+
+    CH5 record marks the composite SPI port (CS/SCLK/MOSI in, MISO out on uo[6]).
+    CH0/CH1 keep UART bindings so mixed demos stay documented.
+    """
+    rows = [
+        (_pinchan_byte0(0b00, 0b00, 7, 0), _pinchan_byte1(idle_level, 1)),  # CH0 UART RX
+        (_pinchan_byte0(0b01, 0b01, 7, 0), _pinchan_byte1(idle_level, 1)),  # CH1 UART TX
+        (_pinchan_byte0(0b10, 0b10, 0, 1), _pinchan_byte1(0, 0)),  # CH2 LOAD
+        (_pinchan_byte0(0b00, 0b00, 0, 0), _pinchan_byte1(0, 0)),  # CH3 LOAD hs
+        (_pinchan_byte0(0b01, 0b01, 0, 0), _pinchan_byte1(0, 0)),  # CH4 status
+        # CH5: SPI composite (dir=bidir docs; RTL: GET ui[6:4], PUT uo[6])
+        (_pinchan_byte0(0b10, 0b00, 4, 0), _pinchan_byte1(0, 0)),
         (_pinchan_byte0(0b11, 0b00, 0, 0), _pinchan_byte1(0, 0)),
         (_pinchan_byte0(0b11, 0b00, 0, 0), _pinchan_byte1(0, 0)),
     ]
@@ -213,7 +238,11 @@ def _fill_timing_pinchan(image: bytearray, spec: dict) -> tuple[int, int, int]:
     image[OFF_TIMING + 5] = parity & 0xFF
     image[OFF_TIMING + 6] = stop_bits & 0xFF
     image[OFF_TIMING + 7] = gap & 0xFF
-    image[OFF_PINCHAN : OFF_PINCHAN + 16] = default_pinchan(idle_level=idle)
+    iface = str(spec.get("interface_type", "uart")).strip().lower()
+    if iface == "spi":
+        image[OFF_PINCHAN : OFF_PINCHAN + 16] = spi_pinchan(idle_level=idle)
+    else:
+        image[OFF_PINCHAN : OFF_PINCHAN + 16] = default_pinchan(idle_level=idle)
     return baud, div, oversample
 
 
@@ -671,36 +700,52 @@ def library_request(spec: dict) -> tuple[str, str] | None:
     return None
 
 
+def _library_params(spec: dict) -> dict:
+    params = {}
+    use = spec.get("use_library") if isinstance(spec.get("use_library"), dict) else {}
+    for key in ("flag_addr", "data_addr", "code_base"):
+        if key in use:
+            val = use[key]
+            params[key] = int(val, 0) if isinstance(val, str) else int(val)
+    return params
+
+
 def resolve_library_program(spec: dict):
     """Dispatch use_library / namespaced action to tools/lib_*.py."""
     req = library_request(spec)
     if req is None:
         return None
     lib_name, entry = req
+    params = _library_params(spec)
     if lib_name == "uart":
         import lib_uart
 
-        params = {}
-        use = spec.get("use_library") if isinstance(spec.get("use_library"), dict) else {}
-        if "flag_addr" in use:
-            params["flag_addr"] = int(use["flag_addr"], 0) if isinstance(use["flag_addr"], str) else int(use["flag_addr"])
-        if "data_addr" in use:
-            params["data_addr"] = int(use["data_addr"], 0) if isinstance(use["data_addr"], str) else int(use["data_addr"])
-        if "code_base" in use:
-            params["code_base"] = int(use["code_base"], 0) if isinstance(use["code_base"], str) else int(use["code_base"])
         return lib_uart.resolve(entry, **params)
+    if lib_name == "spi":
+        import lib_spi
 
-    raise ValueError(f"unknown library {lib_name!r} (known: uart)")
+        return lib_spi.resolve(entry, **params)
+    if lib_name == "i2c":
+        import lib_i2c
+
+        return lib_i2c.resolve(entry, **params)
+
+    raise ValueError(f"unknown library {lib_name!r} (known: uart, spi, i2c)")
 
 
 def link_library_image(spec: dict, prog) -> tuple[bytearray, dict]:
     """Place a library EngineProgram into a Loader image (header/timing/pinchan)."""
+    import lib_i2c
+    import lib_spi
     import lib_uart
 
     if prog.flavor.startswith("uart.echo"):
         entry_pcs = lib_uart.layout_echo_pcs(prog)
+    elif prog.flavor.startswith("spi."):
+        entry_pcs = lib_spi.layout_pcs(prog)
+    elif prog.flavor.startswith("i2c."):
+        entry_pcs = lib_i2c.layout_pcs(prog)
     else:
-        # Sequential pack from code_base for future entries.
         pcs = []
         pc = prog.code_base
         for blob in prog.code:
@@ -846,6 +891,34 @@ def self_check() -> None:
     assert img3[0:2] == b"JS"
     assert img3[8:10] == bytes((0x40, 0x00))
     assert img3[0x14 + 2] == 1  # E3 P=1
+
+    spi = {
+        "protocol": "spi_echo_v1",
+        "interface_type": "spi",
+        "use_library": {"name": "spi", "entry": "slave_echo_byte"},
+        "1_physical_timing": {"baud_rate": 1000000, "spi_mode": 0},
+        "2_framing": {"bit_order": "msb_first"},
+        "3_error_detection": {"method": "none"},
+        "4_higher_level_behaviour": {"default_action": "spi.slave_echo_byte"},
+    }
+    img4, sm4 = build_image(spi)
+    assert sm4["flavor"] == "spi.slave_echo_byte"
+    assert img4[0:2] == b"JS"
+    assert img4[8:10] == bytes((0x40, 0x00))
+    assert img4[8 + 2] == 5  # E0 P=CH5
+
+    i2c = {
+        "protocol": "i2c_skeleton_v1",
+        "interface_type": "i2c",
+        "use_library": {"name": "i2c", "entry": "skeleton"},
+        "1_physical_timing": {"baud_rate": 100000},
+        "2_framing": {"addressing": "7bit"},
+        "3_error_detection": {"method": "none"},
+        "4_higher_level_behaviour": {"default_action": "i2c.skeleton"},
+    }
+    img5, sm5 = build_image(i2c)
+    assert sm5["flavor"] == "i2c.skeleton"
+    assert img5[0:2] == b"JS"
     print("self-check OK")
 
 

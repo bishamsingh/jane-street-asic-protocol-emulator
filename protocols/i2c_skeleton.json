@@ -1,0 +1,46 @@
+{
+  "protocol": "i2c_skeleton_v1",
+  "description": "I2C library skeleton — compiles/links; wire slave not implemented yet",
+  "interface_type": "i2c",
+
+  "use_library": {
+    "name": "i2c",
+    "entry": "skeleton"
+  },
+
+  "1_physical_timing": {
+    "baud_rate": 100000,
+    "scl_hz": 100000,
+    "i2c_mode": "standard",
+    "data_bits": 8,
+    "idle_line_state": 1,
+    "sample_point_percent": 50,
+    "inter_frame_gap_bit_times": 1,
+    "clock_stretching": false
+  },
+
+  "2_framing": {
+    "start_condition": "i2c_start",
+    "length_determination": "fixed",
+    "fixed_payload_bytes": 8,
+    "end_condition": "i2c_stop",
+    "addressing": "7bit",
+    "own_address": "0x42",
+    "ack_policy": "ack_own_address_and_bytes"
+  },
+
+  "3_error_detection": {
+    "method": "none",
+    "polynomial": "0x07",
+    "initial_value": "0x00",
+    "placement": "none",
+    "coverage": "none"
+  },
+
+  "4_higher_level_behaviour": {
+    "role": "slave",
+    "states": ["idle"],
+    "recognized_messages": [],
+    "default_action": "i2c.skeleton"
+  }
+}
