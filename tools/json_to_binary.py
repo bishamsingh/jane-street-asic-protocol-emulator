@@ -12,7 +12,7 @@ Emits a Loader-compatible image for src/image_loader.v:
   [7] N = engine count (4)
 
 Default (UART/SPI/I2C/...): 512 B bring-up image (E3 DEMO_TX_HIGH).
-market_order_toy*: 3328 B map image; see protocols/MARKET_ORDER_MAP.md.
+market_order_toy*: 3328 B map image; see protocols/market_order_toy/MARKET_ORDER_MAP.md.
 
 Wire recipes live in separate libraries (tools/lib_*.py). JSON invokes them
 via use_library or a namespaced default_action (e.g. uart.echo_on_tx); this
@@ -662,7 +662,7 @@ def build_market_order_image(spec: dict) -> tuple[bytearray, dict]:
         "notes": [
             "0x30+4 arms trigger; 0x22+4 sell/ask match → ASCII BUY 100 APPLE 120",
             "0x20/0x10 still bump order/md counts; E3 A0 or ASCII by ACK_DATA",
-            "stream: protocols/apple_stream.txt",
+            "stream: protocols/market_order_toy/apple_stream.txt",
         ],
     }
     return image, section_map

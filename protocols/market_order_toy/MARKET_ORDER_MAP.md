@@ -76,6 +76,6 @@ Exact byte layouts live in the JSON `4_higher_level_behaviour` section.
 Cocotb:
 
 - `test_order_stream` — `[0x10,0x10,0x20,0x20]` → order/md counts
-- `test_apple_trigger_stream` — `protocols/apple_stream.txt` → arm on `0x30`, match sell `0x22,px,qty` when `px==120` and `qty==100`, result text at `0x0C00`: `BUY 100 APPLE 120`
+- `test_apple_trigger_stream` — `protocols/market_order_toy/apple_stream.txt` → arm on `0x30`, match sell `0x22,px,qty` when `px==120` and `qty==100`, result text at `0x0C00`: `BUY 100 APPLE 120`
 
 Wire codec: `tools/apple_stream_codec.py`.

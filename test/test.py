@@ -371,14 +371,19 @@ async def test_load_bad_magic(dut):
 
 @cocotb.test()
 async def test_load_golden_bin(dut):
-    """Load protocols/uart_request_response.bin produced by the compiler."""
+    """Load protocols/uart_request_response/uart_request_response.bin produced by the compiler."""
     from pathlib import Path
 
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
 
-    golden = Path(__file__).resolve().parents[1] / "protocols" / "uart_request_response.bin"
+    golden = (
+        Path(__file__).resolve().parents[1]
+        / "protocols"
+        / "uart_request_response"
+        / "uart_request_response.bin"
+    )
     img = golden.read_bytes()
     assert img[:2] == b"JS"
     status = await load_image(dut, img)
@@ -396,15 +401,15 @@ async def test_load_golden_bin(dut):
 
 @cocotb.test()
 async def test_load_all_protocol_bins(dut):
-    """Every protocols/*.bin must LOAD with run_ready (v1 compiler images)."""
+    """Every protocols/*/*.bin must LOAD with run_ready (v1 compiler images)."""
     from pathlib import Path
 
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
 
     proto_dir = Path(__file__).resolve().parents[1] / "protocols"
-    bins = sorted(proto_dir.glob("*.bin"))
-    assert bins, f"no .bin files in {proto_dir}"
+    bins = sorted(proto_dir.glob("*/*.bin"))
+    assert bins, f"no .bin files under {proto_dir}/*/"
 
     for path in bins:
         await reset_dut(dut)
@@ -463,7 +468,12 @@ async def test_order_stream(dut):
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
 
-    path = Path(__file__).resolve().parents[1] / "protocols" / "market_order_toy.bin"
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "protocols"
+        / "market_order_toy"
+        / "market_order_toy.bin"
+    )
     img = path.read_bytes()
     status = await load_image(dut, img)
     assert status & 0x2, f"run_ready expected, {status:#x}"
@@ -515,14 +525,14 @@ async def test_apple_trigger_stream(dut):
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
 
-    stream_path = root / "protocols" / "apple_stream.txt"
+    stream_path = root / "protocols" / "market_order_toy" / "apple_stream.txt"
     expect = reference_match(stream_path)
     assert expect is not None, "golden reference did not fire"
     wire = encode_file(stream_path)
     dut._log.info("apple wire bytes (%d): %s", len(wire), list(wire))
 
     status = await load_image(
-        dut, (root / "protocols" / "market_order_toy.bin").read_bytes()
+        dut, (root / "protocols" / "market_order_toy" / "market_order_toy.bin").read_bytes()
     )
     assert status & 0x2, f"run_ready expected, {status:#x}"
 
@@ -563,7 +573,9 @@ async def test_uart_echo_mailbox(dut):
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
     root = Path(__file__).resolve().parents[1]
-    status = await load_image(dut, (root / "protocols" / "uart_echo.bin").read_bytes())
+    status = await load_image(
+        dut, (root / "protocols" / "uart_echo" / "uart_echo.bin").read_bytes()
+    )
     assert status & 0x2
     await set_wire_rx(dut, 1)
     await ClockCycles(dut.clk, BIT_CYCLES * 4)
@@ -609,7 +621,7 @@ async def test_uart_hello_world(dut):
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
 
-    path = Path(__file__).resolve().parents[1] / "protocols" / "uart_echo.bin"
+    path = Path(__file__).resolve().parents[1] / "protocols" / "uart_echo" / "uart_echo.bin"
     img = path.read_bytes()
     assert img[:2] == b"JS"
     status = await load_image(dut, img)
@@ -675,7 +687,7 @@ async def test_spi_slave_echo_byte(dut):
     await reset_dut(dut)
 
     root = Path(__file__).resolve().parents[1]
-    img = (root / "protocols" / "spi_echo.bin").read_bytes()
+    img = (root / "protocols" / "spi_echo" / "spi_echo.bin").read_bytes()
     assert img[:2] == b"JS"
     status = await load_image(dut, img)
     assert status & 0x2, f"run_ready expected, {status:#x}"

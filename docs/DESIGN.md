@@ -202,7 +202,7 @@ Compiler and RTL lock `VERSION` together.
 python tools/json_to_binary.py <protocol.json> <image.bin>
 ```
 
-JSON layers map onto engine programs and tables (physical → timing/PM; framing/check/behaviour → engine code + `LD_TBL` data). Worked example: [`protocols/uart_request_response.json`](../protocols/uart_request_response.json) (see Figure 6 and **Compiler JSON → image mapping**). Encodings in **ISA encodings and condition enums**.
+JSON layers map onto engine programs and tables (physical → timing/PM; framing/check/behaviour → engine code + `LD_TBL` data). Worked example: [`protocols/uart_request_response/uart_request_response.json`](../protocols/uart_request_response/uart_request_response.json) (see Figure 6 and **Compiler JSON → image mapping**). Encodings in **ISA encodings and condition enums**.
 
 ---
 
@@ -638,9 +638,9 @@ Host/compiler path when disabled: emit a soft-CRC sequence from the existing ALU
 
 ![JSON layers to image to engines](diagrams/06-json-to-engines.svg)
 
-**Worked example.** Figure 6 and the layer map below are illustrated by [`protocols/uart_request_response.json`](../protocols/uart_request_response.json): UART physical timing, fixed-length framing, CRC8 error detection, and higher-level echo/status request–response behaviour. Compile with `python tools/json_to_binary.py protocols/uart_request_response.json out.bin [--map]`.
+**Worked example.** Figure 6 and the layer map below are illustrated by [`protocols/uart_request_response/uart_request_response.json`](../protocols/uart_request_response/uart_request_response.json): UART physical timing, fixed-length framing, CRC8 error detection, and higher-level echo/status request–response behaviour. Compile with `python tools/json_to_binary.py protocols/uart_request_response/uart_request_response.json out.bin [--map]`.
 
-**Jane Street starter + stretch (same four layers):** [`spi_request_response.json`](../protocols/spi_request_response.json), [`i2c_request_response.json`](../protocols/i2c_request_response.json), stretch stubs [`usb_low_speed_stub.json`](../protocols/usb_low_speed_stub.json) and [`ethernet_10mbit_stub.json`](../protocols/ethernet_10mbit_stub.json). v1 compiler still emits the shared bring-up image (E3 demo); full layer→ISA emission is later.
+**Jane Street starter + stretch (same four layers):** [`spi_request_response.json`](../protocols/spi_request_response/spi_request_response.json), [`i2c_request_response.json`](../protocols/i2c_request_response/i2c_request_response.json), stretch stubs [`usb_low_speed_stub.json`](../protocols/usb_low_speed_stub/usb_low_speed_stub.json) and [`ethernet_10mbit_stub.json`](../protocols/ethernet_10mbit_stub/ethernet_10mbit_stub.json). v1 compiler still emits the shared bring-up image (E3 demo); full layer→ISA emission is later.
 
 This section locks how layered protocol JSON becomes the single shared image consumed by the Loader. Exact field encodings remain with the opcode and table-format sections; the pipeline and ownership below are fixed.
 
