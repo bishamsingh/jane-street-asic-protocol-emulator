@@ -54,13 +54,23 @@ Same echo-style framing as other starters until the compiler emits real parsers:
 
 Exact byte layouts live in the JSON `4_higher_level_behaviour` section.
 
+## Mailbox counters (stream demo)
+
+| Offset | Name | Meaning |
+|--------|------|---------|
+| `0x3C4` | `ACK_FLAG` | E0 sets on order; E3 clears before TX |
+| `0x3C5` | `ACK_DATA` | Ack byte (`0xA0`) |
+| `0x3C8` | `order_count` | Incremented on wire byte `0x20` |
+| `0x3C9` | `md_count` | Incremented on wire byte `0x10` |
+| `0x3CA` | `ORD_SEEN` | Sticky 1 after first order |
+
 ## Status
 
 `json_to_binary.py` **emits** this map for `market_order_toy*` (3328 B image):
 
-- **E0** `MD_READER`: `PM_GET` → mailbox `0x3C1` + flag `0x3C0`
+- **E0** `BYTE_STREAM`: `PM_WAIT LEVEL0` start bit, then `BIT_TICK`×8 MSB-first; `0x20` → `order_count++` + ack queue; `0x10` → `md_count++` + `book[0]`
 - **E1** `HALT` (order reader reserved)
-- **E2** `BOOK_BRIDGE`: on flag → `book[0]` @ `0x400` + ack mailbox `0x3C4`/`0x3C5`
-- **E3** `ACK_TX`: ack mailbox → `PM_PUT` on CH1
+- **E2** `HALT` (book/matcher reserved)
+- **E3** `ACK_TX_A0`: software-paced poll of `ACK_FLAG`; on set, fast `PM_PUT` bit-bang of `0xA0` (no `PM_TICK`, so E0 keeps the pin arbiter for start-bit waits)
 
-Full UART frame parse / matcher still TBD; bit-level MD→TX path is what cocotb checks today.
+Cocotb `test_order_stream` pushes UART-ish frames `[0x10,0x10,0x20,0x20]` (start low ×2, 8 data, stop high) on `wire_rx` and asserts mailbox counts. Full multi-byte UART framing / matcher still TBD.

@@ -356,7 +356,7 @@ Checked before execute:
 
 1. Any reserved / “must be 0” field nonzero; `PM.CMD ≥ 5`; condition or IRQ line out of range.
 2. `ALU` with `A[3:2] ≥ 2`; `SHIFT` with `B ≠ 0`.
-3. `A[3]=1` (`LIT`) when `OP` ∉ `{JMP, JMP_Z, JMP_NZ, JMP_C, JMP_NC, LD/ST}`.
+3. `A[3]=1` (`LIT`) when `OP` ∉ `{JMP, JMP_Z, JMP_NZ, JMP_C, JMP_NC, LD/ST, SHIFT}` (`SHIFT` uses `A[3]` for `IN_SHIFT` vs `OUT_SHIFT`, not LIT).
 4. `LIT` fetch past the engine code bound or image end.
 5. `LD`/`ST`/`LD_TBL` address outside Shared Memory, or unknown `LD_TBL` table id.
 

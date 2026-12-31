@@ -191,7 +191,8 @@ module engine #(
 
   wire alu_dst_bad   = (op == OP_ALU) && (a[3:2] >= 2'd2);
   wire shift_bad     = (op == OP_SHIFT) && (b != 8'h00);
-  wire lit_op_bad    = a[3] && !((op <= OP_JMP_NC) || (op == OP_LDST));
+  // A[3]=1 requests LIT only on JMP*/LD/ST. SHIFT uses A[3] for IN vs OUT.
+  wire lit_op_bad    = a[3] && !((op <= OP_JMP_NC) || (op == OP_LDST) || (op == OP_SHIFT));
   wire jmp_a_bad     = (op <= OP_JMP_NC) && (a[2:0] != 3'b000);
   wire irq_a_bad     = ((op == OP_WAIT_IRQ) || (op == OP_IRQ)) &&
                        ((a != 4'h0) || (b[7:4] != 4'h0));
