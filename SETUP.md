@@ -36,17 +36,22 @@ curl -sL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/ihp-cmos5l/
 
 ## Verified
 
-- RTL sim: `cd test && make -B` → pass (skeleton smoke test).
+- RTL sim: `cd test && make -B` → pass (Loader / Timing / pin managers / N=4 engines / E2E demo).
 - Prefer `python ./tt/tt_tool.py --ihp ...` (not `--pdk`; keeps cairo dylib path).
-- Early local harden (pre-skeleton example) succeeded with Antenna/LVS/DRC; views under `runs/wokwi/final/`.
+- **Harden (8×4 proto_emu):** LibreLane Classic on IHP `ihp-sg13cmos5l` — Antenna / LVS / Magic DRC **Passed**. Views under `runs/wokwi/final/` (gitignored). Resume mid-flow with LibreLane `--from OpenROAD.DetailedRouting -c OPENROAD_THREADS=N` (keep `runs/wokwi`; `tt_tool --harden` does not forward `-c`).
+- Top module `tt_um_bishamsingh_proto_emu`; tiles `8x4` in `info.yaml` / `src/user_config.json`.
 - KLayout **0.30.12** installed to `~/Applications/klayout.app`; CLI symlink `~/.local/bin/klayout`.
 
 ## Soft CPU note
 
 PicoRV32 was explored briefly and removed. The tapeout path is the sequencer + host-loaded protocol image in `DESIGN.md` / `memory.md`.
 
+## Tiny Tapeout Explorer (post-harden)
+
+After GDS exists: open https://gds-explorer.tinytapeout.com/ → **Load Local GDS/OAS** → `runs/wokwi/final/gds/tt_um_bishamsingh_proto_emu.gds`. Prefer PDK **`ihp-sg13cmos5l`** if listed (featured demos often use `ihp-sg13g2`). Switch-level sim on this ~100k-instance design will be very slow — use for layout smoke only; cocotb remains functional truth. **Commander** (demoboard) is post-silicon.
+
 ## Not done yet
 
-- Loader + dual UART/FIFO front-ends + order-book matcher.
-- Unique `top_module` name (still `tt_um_example`).
-- Grow tiles to `8x4`; JSON image compiler + cocotb from the same JSON.
+- Submission write-up (PR-8).
+- Richer JSON→image compiler (PR-8).
+- Browser Explorer switch-level smoke (manual: load GDS above).

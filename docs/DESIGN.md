@@ -64,7 +64,7 @@ Engines never drive pins directly. Roles (wire timing, framing, checks, higher-l
 | 3 | LOAD vs RUN | [`diagrams/03-load-vs-run.svg`](diagrams/03-load-vs-run.svg) |
 | 4 | Shared Memory map | [`diagrams/04-memory-map.svg`](diagrams/04-memory-map.svg) |
 | 5 | Engine internals | [`diagrams/05-engine-internals.svg`](diagrams/05-engine-internals.svg) |
-| 6 | JSON → image → engines | [`diagrams/06-json-to-engines.svg`](diagrams/06-json-to-engines.svg) |
+| 6 | JSON → image → engines (example: `simple_request_response`) | [`diagrams/06-json-to-engines.svg`](diagrams/06-json-to-engines.svg) |
 
 ![System context](diagrams/01-system-context.svg)
 
@@ -202,7 +202,7 @@ Compiler and RTL lock `VERSION` together.
 python tools/json_to_binary.py <protocol.json> <image.bin>
 ```
 
-JSON layers map onto engine programs and tables (physical → timing/PM; framing/check/behaviour → engine code + `LD_TBL` data). Example JSON shape: [`protocols/simple_request_response.json`](../protocols/simple_request_response.json). Layer→blob mapping is in **Compiler JSON → image mapping**; encodings in **ISA encodings and condition enums**.
+JSON layers map onto engine programs and tables (physical → timing/PM; framing/check/behaviour → engine code + `LD_TBL` data). Worked example: [`protocols/simple_request_response.json`](../protocols/simple_request_response.json) (see Figure 6 and **Compiler JSON → image mapping**). Encodings in **ISA encodings and condition enums**.
 
 ---
 
@@ -637,7 +637,9 @@ Host/compiler path when disabled: emit a soft-CRC sequence from the existing ALU
 
 ![JSON layers to image to engines](diagrams/06-json-to-engines.svg)
 
-This section locks how layered protocol JSON becomes the single shared image consumed by the Loader. Example JSON shape only: [`protocols/simple_request_response.json`](../protocols/simple_request_response.json). Exact field encodings remain with the opcode and table-format sections; the pipeline and ownership below are fixed.
+**Worked example.** Figure 6 and the layer map below are illustrated by [`protocols/simple_request_response.json`](../protocols/simple_request_response.json): UART physical timing, fixed-length framing, CRC8 error detection, and higher-level echo/status request–response behaviour. Compile it with `python tools/json_to_binary.py protocols/simple_request_response.json out.bin [--map]`.
+
+This section locks how layered protocol JSON becomes the single shared image consumed by the Loader. Exact field encodings remain with the opcode and table-format sections; the pipeline and ownership below are fixed.
 
 ### Pipeline
 

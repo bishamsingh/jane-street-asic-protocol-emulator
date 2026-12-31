@@ -2,27 +2,30 @@
  * Copyright (c) 2025 bishamsingh
  * SPDX-License-Identifier: Apache-2.0
  *
- * Round-robin memory arbiter for N engines → shared_mem port B.
- * Cycle A: capture addr/we, drive port B (pending).
- * Cycle B: pulse ack (rdata valid); one holdoff cycle before next grant.
- * Engines must drop req on ack before re-asserting with a new address.
+ * Round-robin memory arbiter (N=4 fixed) → shared_mem port B.
+ * Yosys-friendly: no unpacked array ports.
  */
 
 `default_nettype none
 
 module mem_arbiter #(
-    parameter integer N     = 4,
     parameter integer DEPTH = 512
 ) (
     input  wire                     clk,
     input  wire                     rst_n,
     input  wire                     enable,
 
-    input  wire [N-1:0]             req,
-    input  wire [N-1:0]             we,
-    input  wire [$clog2(DEPTH)-1:0] addr [0:N-1],
-    input  wire [7:0]               wdata[0:N-1],
-    output wire [N-1:0]             ack,
+    input  wire [3:0]               req,
+    input  wire [3:0]               we,
+    input  wire [$clog2(DEPTH)-1:0] addr0,
+    input  wire [$clog2(DEPTH)-1:0] addr1,
+    input  wire [$clog2(DEPTH)-1:0] addr2,
+    input  wire [$clog2(DEPTH)-1:0] addr3,
+    input  wire [7:0]               wdata0,
+    input  wire [7:0]               wdata1,
+    input  wire [7:0]               wdata2,
+    input  wire [7:0]               wdata3,
+    output wire [3:0]               ack,
 
     output reg                      b_wr_en,
     output reg  [$clog2(DEPTH)-1:0] b_addr,
@@ -35,19 +38,31 @@ module mem_arbiter #(
   reg         pending;
   reg         holdoff;
   reg [1:0]   gid;
-  reg [N-1:0] ack_r;
+  reg [3:0]   ack_r;
 
   integer i;
   reg [1:0] pick;
   reg       found;
+  reg [AW-1:0] pick_addr;
+  reg [7:0]    pick_wdata;
+  reg          pick_we;
 
   always @(*) begin
     found = 1'b0;
     pick  = rr;
-    for (i = 0; i < N; i = i + 1) begin
+    pick_addr  = addr0;
+    pick_wdata = wdata0;
+    pick_we    = we[0];
+    for (i = 0; i < 4; i = i + 1) begin
       if (!found && req[(rr + i[1:0]) & 2'd3]) begin
         found = 1'b1;
         pick  = (rr + i[1:0]) & 2'd3;
+        case (pick)
+          2'd0: begin pick_addr = addr0; pick_wdata = wdata0; pick_we = we[0]; end
+          2'd1: begin pick_addr = addr1; pick_wdata = wdata1; pick_we = we[1]; end
+          2'd2: begin pick_addr = addr2; pick_wdata = wdata2; pick_we = we[2]; end
+          default: begin pick_addr = addr3; pick_wdata = wdata3; pick_we = we[3]; end
+        endcase
       end
     end
   end
@@ -60,12 +75,12 @@ module mem_arbiter #(
       pending <= 1'b0;
       holdoff <= 1'b0;
       gid     <= 2'd0;
-      ack_r   <= {N{1'b0}};
+      ack_r   <= 4'b0;
       b_wr_en <= 1'b0;
       b_addr  <= {AW{1'b0}};
       b_wdata <= 8'h00;
     end else begin
-      ack_r   <= {N{1'b0}};
+      ack_r   <= 4'b0;
       b_wr_en <= 1'b0;
       if (!enable) begin
         pending <= 1'b0;
@@ -79,9 +94,9 @@ module mem_arbiter #(
       end else if (found) begin
         pending <= 1'b1;
         gid     <= pick;
-        b_addr  <= addr[pick];
-        b_wdata <= wdata[pick];
-        b_wr_en <= we[pick];
+        b_addr  <= pick_addr;
+        b_wdata <= pick_wdata;
+        b_wr_en <= pick_we;
         rr      <= pick + 2'd1;
       end
     end

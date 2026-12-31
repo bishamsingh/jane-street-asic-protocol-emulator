@@ -2,24 +2,31 @@
  * Copyright (c) 2025 bishamsingh
  * SPDX-License-Identifier: Apache-2.0
  *
- * Round-robin pin-manager arbiter for N engines.
+ * Round-robin pin-manager arbiter (N=4). Yosys-friendly ports.
  */
 
 `default_nettype none
 
-module pm_arbiter #(
-    parameter integer N = 4
-) (
+module pm_arbiter (
     input  wire       clk,
     input  wire       rst_n,
     input  wire       enable,
 
-    input  wire [N-1:0] req,
-    input  wire [3:0]   cmd  [0:N-1],
-    input  wire [3:0]   ch   [0:N-1],
-    input  wire [7:0]   wdata[0:N-1],
-    output wire [N-1:0] done,
-    output wire [N-1:0] err,
+    input  wire [3:0] req,
+    input  wire [3:0] cmd0,
+    input  wire [3:0] cmd1,
+    input  wire [3:0] cmd2,
+    input  wire [3:0] cmd3,
+    input  wire [3:0] ch0,
+    input  wire [3:0] ch1,
+    input  wire [3:0] ch2,
+    input  wire [3:0] ch3,
+    input  wire [7:0] wdata0,
+    input  wire [7:0] wdata1,
+    input  wire [7:0] wdata2,
+    input  wire [7:0] wdata3,
+    output wire [3:0] done,
+    output wire [3:0] err,
 
     output wire       pm_req,
     output wire [3:0] pm_cmd,
@@ -40,7 +47,7 @@ module pm_arbiter #(
   always @(*) begin
     found = 1'b0;
     pick  = rr;
-    for (i = 0; i < N; i = i + 1) begin
+    for (i = 0; i < 4; i = i + 1) begin
       if (!found && req[(rr + i[1:0]) & 2'd3]) begin
         found = 1'b1;
         pick  = (rr + i[1:0]) & 2'd3;
@@ -48,19 +55,29 @@ module pm_arbiter #(
     end
   end
 
-  // Present PM request only while busy so done pulses are not lost before grant.
-  assign pm_req   = enable && busy && req[gid];
-  assign pm_cmd   = cmd[gid];
-  assign pm_ch    = ch[gid];
-  assign pm_wdata = wdata[gid];
+  assign pm_req = enable && busy && req[gid];
 
-  genvar gi;
-  generate
-    for (gi = 0; gi < N; gi = gi + 1) begin : g
-      assign done[gi] = busy && (gid == gi[1:0]) && pm_done;
-      assign err[gi]  = busy && (gid == gi[1:0]) && pm_err;
-    end
-  endgenerate
+  assign pm_cmd =
+      (gid == 2'd0) ? cmd0 :
+      (gid == 2'd1) ? cmd1 :
+      (gid == 2'd2) ? cmd2 : cmd3;
+  assign pm_ch =
+      (gid == 2'd0) ? ch0 :
+      (gid == 2'd1) ? ch1 :
+      (gid == 2'd2) ? ch2 : ch3;
+  assign pm_wdata =
+      (gid == 2'd0) ? wdata0 :
+      (gid == 2'd1) ? wdata1 :
+      (gid == 2'd2) ? wdata2 : wdata3;
+
+  assign done[0] = busy && (gid == 2'd0) && pm_done;
+  assign done[1] = busy && (gid == 2'd1) && pm_done;
+  assign done[2] = busy && (gid == 2'd2) && pm_done;
+  assign done[3] = busy && (gid == 2'd3) && pm_done;
+  assign err[0]  = busy && (gid == 2'd0) && pm_err;
+  assign err[1]  = busy && (gid == 2'd1) && pm_err;
+  assign err[2]  = busy && (gid == 2'd2) && pm_err;
+  assign err[3]  = busy && (gid == 2'd3) && pm_err;
 
   always @(posedge clk) begin
     if (!rst_n) begin

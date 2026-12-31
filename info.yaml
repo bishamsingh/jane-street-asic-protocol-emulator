@@ -7,8 +7,8 @@ project:
   language:     "Verilog"
   clock_hz:     50000000
 
-  # Keep 1x1 while bringing up loader; target architecture is 8x4.
-  tiles: "1x1"
+  # Full target footprint (ihp-sg13cmos5l tile_sizes.yaml).
+  tiles: "8x4"
 
   top_module:  "tt_um_bishamsingh_proto_emu"
 

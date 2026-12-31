@@ -131,11 +131,13 @@ async def test_load_golden_bin(dut):
     status = await load_image(dut, img)
     assert status & 0x2, f"expected run_ready for golden, status={status:#x}"
     assert not (status & 0x4)
-    # Engines fetch HALT and stop
-    await ClockCycles(dut.clk, 200)
-    for i in range(4):
-        eng = dut.user_project.g_eng[i].u_eng
-        assert int(eng.halted.value) == 1, f"engine {i} should halt on golden HALT"
+    # E0–E2 HALT; E3 demo drives wire_tx then HALTs
+    await ClockCycles(dut.clk, 400)
+    assert int(dut.user_project.u_eng0.halted.value) == 1
+    assert int(dut.user_project.u_eng1.halted.value) == 1
+    assert int(dut.user_project.u_eng2.halted.value) == 1
+    assert int(dut.user_project.u_eng3.halted.value) == 1
+    assert (int(dut.uo_out.value) >> 7) & 1 == 1, "golden E3 demo should drive wire_tx high"
 
 
 @cocotb.test()
@@ -170,7 +172,7 @@ async def test_isa_pm_put_tx(dut):
     status = await load_image(dut, bytes(img))
     assert status & 0x2, f"run_ready expected, {status:#x}"
     await ClockCycles(dut.clk, 400)
-    eng0 = dut.user_project.g_eng[0].u_eng
+    eng0 = dut.user_project.u_eng0
     assert int(eng0.fault.value) == 0, "engine faulted"
     assert (int(dut.uo_out.value) >> 7) & 1 == 1, f"expected wire_tx high, uo={int(dut.uo_out.value):#x}"
     assert int(eng0.halted.value) == 1

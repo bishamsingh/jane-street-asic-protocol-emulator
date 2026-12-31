@@ -13,8 +13,9 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
 
 ## Current RTL
 
-- `src/project.v` — skeleton Tiny Tapeout top (idle outputs) until loader / front-ends land
-- `info.yaml` — project metadata (tiles `1x1` while skeleton)
+- `src/project.v` — top `tt_um_bishamsingh_proto_emu` (Loader, Timing, pin managers CH0–7, N=4 engines, shared memory)
+- `info.yaml` — project metadata (tiles `8x4`)
+- `protocols/` + `tools/json_to_binary.py` — JSON → shared image
 - `test/` — cocotb + iverilog (`cd test && make -B`)
 
 ## Tiny Tapeout

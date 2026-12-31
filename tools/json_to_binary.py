@@ -74,6 +74,10 @@ KNOWN_TOP_KEYS = {
 # ISA: HALT = OP=7, A=0, B=0 → word 0x7000, LE bytes 0x00, 0x70
 HALT_LE = bytes((0x00, 0x70))
 
+# Bring-up demo on TX engine (P=1): SET X,1; MOV OSR,X; PM_PUT; HALT
+# 0x8001, 0x9200, 0xC300, 0x7000 little-endian halfwords
+DEMO_TX_HIGH_LE = bytes((0x01, 0x80, 0x00, 0x92, 0x00, 0xC3, 0x00, 0x70))
+
 # Default engine roles → channel P (DESIGN).
 ENGINE_P = (0, 0, 0, 1)  # E0 RX CH0, E1 frame, E2 check, E3 TX CH1
 
@@ -194,11 +198,15 @@ def build_image(spec: dict) -> tuple[bytearray, dict]:
     image = bytearray(IMAGE_DEPTH)
 
     # --- engine descriptors @ 0x08 ---
-    # Per-engine HALT at 0x40 + 2*i (absolute byte address).
-    entry_pcs = []
+    # E0–E2: HALT stubs. E3 (TX): bring-up demo drives wire_tx high via PM_PUT.
+    entry_pcs = [
+        OFF_CODE + 0,   # E0 HALT
+        OFF_CODE + 2,   # E1 HALT
+        OFF_CODE + 4,   # E2 HALT
+        OFF_CODE + 6,   # E3 demo (8 B) then falls into its HALT
+    ]
     for i in range(NUM_ENGINES):
-        entry = OFF_CODE + 2 * i
-        entry_pcs.append(entry)
+        entry = entry_pcs[i]
         base = 8 + 4 * i
         image[base] = entry & 0xFF
         image[base + 1] = (entry >> 8) & 0xFF
@@ -219,10 +227,11 @@ def build_image(spec: dict) -> tuple[bytearray, dict]:
     pinchan = default_pinchan(idle_level=idle)
     image[OFF_PINCHAN : OFF_PINCHAN + 16] = pinchan
 
-    # --- code @ 0x40: HALT at each engine entry; rest zero ---
-    for i in range(NUM_ENGINES):
-        off = entry_pcs[i]
-        image[off : off + 2] = HALT_LE
+    # --- code @ 0x40 ---
+    image[entry_pcs[0] : entry_pcs[0] + 2] = HALT_LE
+    image[entry_pcs[1] : entry_pcs[1] + 2] = HALT_LE
+    image[entry_pcs[2] : entry_pcs[2] + 2] = HALT_LE
+    image[entry_pcs[3] : entry_pcs[3] + len(DEMO_TX_HIGH_LE)] = DEMO_TX_HIGH_LE
 
     # --- tables @ 0x180: stub zeros; stash layer-3 poly/init as diagnostic ---
     err = spec.get("3_error_detection", {})
@@ -276,13 +285,13 @@ def build_image(spec: dict) -> tuple[bytearray, dict]:
                 "id": i,
                 "entry_pc": entry_pcs[i],
                 "channel_P": ENGINE_P[i],
-                "op_at_entry": "HALT",
+                "op_at_entry": "DEMO_TX_HIGH" if i == 3 else "HALT",
             }
             for i in range(NUM_ENGINES)
         ],
         "notes": [
             "v1 behaviour/match/response tables stubbed (zeros + tiny check header)",
-            "code region: HALT at each engine entry_pc; remainder zero",
+            "E0–E2 HALT; E3 bring-up demo: SET/MOV/PM_PUT drives wire_tx (uo[7]) high",
         ],
     }
     return image, section_map

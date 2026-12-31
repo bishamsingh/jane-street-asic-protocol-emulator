@@ -3,7 +3,7 @@
   <desc>Four JSON layers map to image sections and default E0–E3 roles.</desc>
   <rect width="920" height="500" fill="#fafbfc"/>
   <text x="20" y="28" font-size="16" font-weight="700" fill="#1f2328">6. JSON layers → image → engines</text>
-  <text x="20" y="48" font-size="12" fill="#656d76">Authoring path: layered JSON becomes one shared image that programs E0–E3</text>
+  <text x="20" y="48" font-size="12" fill="#656d76">Authoring path: layered JSON → one shared image → E0–E3 · worked example: protocols/simple_request_response.json</text>
 
   <!-- JSON column -->
   <text x="110" y="80" text-anchor="middle" font-weight="700" fill="#0969da">Protocol JSON</text>
@@ -70,9 +70,10 @@
 
   <!-- Bottom note -->
   <rect x="30" y="380" width="860" height="90" rx="8" fill="#fff" stroke="#d0d7de"/>
-  <text x="50" y="410" font-size="13" fill="#1f2328">Roles are <tspan font-weight="700">image-assigned</tspan> — RTL engines stay identical.</text>
-  <text x="50" y="432" font-size="13" fill="#1f2328">CLI: <tspan font-family="ui-monospace,monospace" font-size="12">python tools/json_to_binary.py in.json out.bin [--map]</tspan></text>
-  <text x="50" y="454" font-size="12" fill="#656d76">Unknown JSON layer keys → hard error · new layers need VERSION bump with RTL</text>
+  <text x="50" y="405" font-size="13" fill="#1f2328"><tspan font-weight="700">Worked example:</tspan> <tspan font-family="ui-monospace,monospace" font-size="12">protocols/simple_request_response.json</tspan> (UART framed req/resp + CRC8).</text>
+  <text x="50" y="427" font-size="13" fill="#1f2328">Roles are <tspan font-weight="700">image-assigned</tspan> — RTL engines stay identical.</text>
+  <text x="50" y="449" font-size="13" fill="#1f2328">CLI: <tspan font-family="ui-monospace,monospace" font-size="12">python tools/json_to_binary.py in.json out.bin [--map]</tspan></text>
+  <text x="50" y="468" font-size="12" fill="#656d76">Unknown JSON layer keys → hard error · new layers need VERSION bump with RTL</text>
 
   <defs>
     <marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f2328"/></marker>
