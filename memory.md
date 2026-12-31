@@ -23,9 +23,10 @@ Use shared tables (`LD_TBL`), multi-engine split (RX / parse / check / respond),
 16-bit ops; regs X,Y + OSR/ISR; PM_* via pin managers; Timing ticks; IRQ between engines; optional `CRC8`. Soft CPU rejected.
 
 ## Status
-- Repo: `bishamsingh/jane-street-asic-protocol-emulator`; skeleton RTL `tt_um_example`.
+- Repo: `bishamsingh/jane-street-asic-protocol-emulator`; top `tt_um_bishamsingh_proto_emu` with Loader + 512 B Shared Memory.
 - DESIGN rewritten to Loader + shared image + pin managers + Timing + N engines + ISA.
 - DESIGN locks: ISA encodings, pin channels, N=4 / MEM=512 B, CRC8 keep, JSON→image map.
+- RTL: `shared_mem.v`, `image_loader.v`, `project.v`; cocotb load good/bad magic tests pass.
 
 ## Constraints
 ~32k cells; all digital; volatile Memory; 50 MHz `clk`; no PLL.

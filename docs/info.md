@@ -11,15 +11,15 @@ You can also include images in this folder and reference them in the markdown. E
 
 Reprogrammable wire-protocol emulator for the Jane Street Tiny Tapeout competition.
 
-Fixed silicon will include a host image loader, dual front-ends (UART and FIFO/synchronous parallel), CRC, a small sequencer/interpreter, and hardware assists for an order-execution payload (order-book SRAM, parallel match, CAS). A compact binary image — compiled from JSON — is loaded into SRAM after every reset and configures timing, framing, and behaviour. See `DESIGN.md` and `memory.md`.
+Host-loaded shared machine-code image (JSON → compiler → `.bin`). On-chip: Loader, Shared Memory (512 B), and (next) Timing unit, pin managers, and N=4 PIO-class engines. See `docs/DESIGN.md`.
 
-The current RTL is a skeleton top that holds outputs idle until those blocks land.
+Current RTL: top `tt_um_bishamsingh_proto_emu` with Loader + Shared Memory and LOAD pin handshake.
 
 ## How to test
 
-1. RTL smoke: `cd test && make -B` (outputs stay low on the skeleton).
-2. As the loader and front-ends are implemented, drive host load then exercise UART/FIFO stimulus from the same JSON used to build the protocol image.
+1. RTL: `cd test && make -B` — load a valid image (see `test/test.py`) and check `run_ready`; bad magic yields `load_err`.
+2. LOAD pins: `ui[0]=load_req`, `ui[1]=load_done`, `ui[2]=load_stb`, `uio[7:0]=load_data`; status on `uo[3:0]`.
 
 ## External hardware
 
-None for the skeleton. Later: UART PMOD and/or a parallel FIFO-style host connection as pinout is assigned.
+Host can drive the LOAD parallel byte + handshake. Wire RX/TX (`ui[7]` / `uo[7]`) reserved for engines.
