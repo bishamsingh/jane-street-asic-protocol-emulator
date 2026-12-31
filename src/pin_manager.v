@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 bishamsingh
+ * Copyright (c) 2027 bishamsingh
  * SPDX-License-Identifier: Apache-2.0
  *
  * Pin manager: sole owner of uo_out / uio_oe.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 bishamsingh
+ * Copyright (c) 2027 bishamsingh
  * SPDX-License-Identifier: Apache-2.0
  *
  * Timing unit: bit-time and baud×16 ticks from clk (no PLL).

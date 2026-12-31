@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 bishamsingh
+ * Copyright (c) 2027 bishamsingh
  * SPDX-License-Identifier: Apache-2.0
  *
  * Round-robin pin-manager arbiter (N=4). Yosys-friendly ports.
