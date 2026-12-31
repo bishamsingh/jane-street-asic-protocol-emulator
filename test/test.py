@@ -678,6 +678,34 @@ async def test_uart_hello_world(dut):
 
 
 @cocotb.test()
+async def test_log_banner_uart(dut):
+    """Inactive-protocol style image: lib_log uart_banner on E3 TX."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    root = Path(__file__).resolve().parents[1]
+    # i2c_skeleton is short message; proves log path
+    path = root / "protocols" / "i2c_skeleton" / "i2c_skeleton.bin"
+    img = path.read_bytes()
+    assert img[:2] == b"JS"
+    status = await load_image(dut, img)
+    assert status & 0x2, f"run_ready expected, {status:#x}"
+
+    await set_wire_rx(dut, 1)
+    # Banner loops; sync to one full line
+    expect = b"i2c_skeleton\n"
+    got = bytearray()
+    for _ in expect:
+        b = await recv_byte_msb(dut)
+        got.append(b)
+    dut._log.info("log banner RX %r", bytes(got))
+    assert bytes(got) == expect, f"got {bytes(got)!r} want {expect!r}"
+
+
+@cocotb.test()
 async def test_spi_slave_echo_byte(dut):
     """SPI mode-0: host TX byte on MOSI, then clock out the same byte on MISO."""
     from pathlib import Path

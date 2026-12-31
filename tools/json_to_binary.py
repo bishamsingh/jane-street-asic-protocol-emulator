@@ -106,6 +106,8 @@ KNOWN_TOP_KEYS = {
     "interface_type",
     "engine_roles",
     "use_library",
+    "log",
+    "log_engine",
     *REQUIRED_LAYERS,
 }
 
@@ -707,6 +709,19 @@ def _library_params(spec: dict) -> dict:
         if key in use:
             val = use[key]
             params[key] = int(val, 0) if isinstance(val, str) else int(val)
+    # UART log banner: message + which engine owns TX (all in .bin, not RTL)
+    if "message" in use:
+        params["message"] = str(use["message"])
+    elif "log" in spec:
+        params["message"] = str(spec["log"])
+    elif isinstance(spec.get("4_higher_level_behaviour"), dict):
+        beh = spec["4_higher_level_behaviour"]
+        if "log" in beh:
+            params["message"] = str(beh["log"])
+    if "log_engine" in use:
+        params["log_engine"] = use["log_engine"]
+    elif "log_engine" in spec:
+        params["log_engine"] = spec["log_engine"]
     return params
 
 
@@ -729,13 +744,24 @@ def resolve_library_program(spec: dict):
         import lib_i2c
 
         return lib_i2c.resolve(entry, **params)
+    if lib_name == "log":
+        import lib_log
 
-    raise ValueError(f"unknown library {lib_name!r} (known: uart, spi, i2c)")
+        # Only pass kwargs lib_log entries accept
+        log_kw = {
+            k: params[k]
+            for k in ("message", "log_engine", "flag_addr", "data_addr", "code_base")
+            if k in params
+        }
+        return lib_log.resolve(entry, **log_kw)
+
+    raise ValueError(f"unknown library {lib_name!r} (known: uart, spi, i2c, log)")
 
 
 def link_library_image(spec: dict, prog) -> tuple[bytearray, dict]:
     """Place a library EngineProgram into a Loader image (header/timing/pinchan)."""
     import lib_i2c
+    import lib_log
     import lib_spi
     import lib_uart
 
@@ -745,6 +771,8 @@ def link_library_image(spec: dict, prog) -> tuple[bytearray, dict]:
         entry_pcs = lib_spi.layout_pcs(prog)
     elif prog.flavor.startswith("i2c."):
         entry_pcs = lib_i2c.layout_pcs(prog)
+    elif prog.flavor.startswith("log."):
+        entry_pcs = lib_log.layout_pcs(prog)
     else:
         pcs = []
         pc = prog.code_base
@@ -919,6 +947,24 @@ def self_check() -> None:
     img5, sm5 = build_image(i2c)
     assert sm5["flavor"] == "i2c.skeleton"
     assert img5[0:2] == b"JS"
+
+    log_spec = {
+        "protocol": "log_banner_v1",
+        "interface_type": "uart",
+        "use_library": {
+            "name": "log",
+            "entry": "uart_banner",
+            "message": "hello_log",
+        },
+        "log_engine": "E3",
+        "1_physical_timing": {"baud_rate": 115200, "data_bits": 8},
+        "2_framing": {},
+        "3_error_detection": {"method": "none"},
+        "4_higher_level_behaviour": {"default_action": "log.uart_banner"},
+    }
+    img6, sm6 = build_image(log_spec)
+    assert sm6["flavor"] == "log.uart_banner"
+    assert img6[8 + 3 * 4 + 2] == 1  # E3 P=1 TX
     print("self-check OK")
 
 

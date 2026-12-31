@@ -1,13 +1,12 @@
 {
   "protocol": "i2c_skeleton_v1",
-  "description": "I2C library skeleton — compiles/links; wire slave not implemented yet",
+  "description": "I2C library skeleton \u2014 compiles/links; wire slave not implemented yet",
   "interface_type": "i2c",
-
   "use_library": {
-    "name": "i2c",
-    "entry": "skeleton"
+    "name": "log",
+    "entry": "uart_banner",
+    "message": "i2c_skeleton"
   },
-
   "1_physical_timing": {
     "baud_rate": 100000,
     "scl_hz": 100000,
@@ -18,7 +17,6 @@
     "inter_frame_gap_bit_times": 1,
     "clock_stretching": false
   },
-
   "2_framing": {
     "start_condition": "i2c_start",
     "length_determination": "fixed",
@@ -28,7 +26,6 @@
     "own_address": "0x42",
     "ack_policy": "ack_own_address_and_bytes"
   },
-
   "3_error_detection": {
     "method": "none",
     "polynomial": "0x07",
@@ -36,11 +33,14 @@
     "placement": "none",
     "coverage": "none"
   },
-
   "4_higher_level_behaviour": {
     "role": "slave",
-    "states": ["idle"],
+    "states": [
+      "idle"
+    ],
     "recognized_messages": [],
-    "default_action": "i2c.skeleton"
-  }
+    "default_action": "log.uart_banner"
+  },
+  "log_engine": "E3",
+  "log": "i2c_skeleton"
 }

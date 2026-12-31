@@ -2,7 +2,6 @@
   "protocol": "spi_request_response_v1",
   "description": "Minimal framed request/response over SPI (mode 0), fixed 8-byte payload + CRC8",
   "interface_type": "spi",
-
   "1_physical_timing": {
     "baud_rate": 1000000,
     "sck_hz": 1000000,
@@ -16,7 +15,6 @@
     "cs_setup_bit_times": 1,
     "cs_hold_bit_times": 1
   },
-
   "2_framing": {
     "start_condition": "cs_assert",
     "length_determination": "fixed",
@@ -24,7 +22,6 @@
     "end_condition": "cs_deassert",
     "word_size_bits": 8
   },
-
   "3_error_detection": {
     "method": "crc8",
     "polynomial": "0x07",
@@ -32,33 +29,69 @@
     "placement": "last_byte_of_frame",
     "coverage": "all_payload_bytes"
   },
-
   "4_higher_level_behaviour": {
     "role": "slave",
-    "states": ["idle", "selected", "receiving", "processing", "replying"],
+    "states": [
+      "idle",
+      "selected",
+      "receiving",
+      "processing",
+      "replying"
+    ],
     "recognized_messages": [
       {
         "name": "echo_request",
-        "match": { "byte0": "0x01", "byte1": "0x00" },
+        "match": {
+          "byte0": "0x01",
+          "byte1": "0x00"
+        },
         "extract_fields": [
-          { "name": "sequence", "offset": 2, "length": 1 },
-          { "name": "payload", "offset": 3, "length": 4 }
+          {
+            "name": "sequence",
+            "offset": 2,
+            "length": 1
+          },
+          {
+            "name": "payload",
+            "offset": 3,
+            "length": 4
+          }
         ],
         "response": {
-          "template": ["0x81", "0x00", "{sequence}", "{payload}", "{crc}"]
+          "template": [
+            "0x81",
+            "0x00",
+            "{sequence}",
+            "{payload}",
+            "{crc}"
+          ]
         },
         "next_state": "replying"
       },
       {
         "name": "status_request",
-        "match": { "byte0": "0x02" },
+        "match": {
+          "byte0": "0x02"
+        },
         "response": {
-          "template": ["0x82", "0x00", "0x01", "{crc}"]
+          "template": [
+            "0x82",
+            "0x00",
+            "0x01",
+            "{crc}"
+          ]
         },
         "next_state": "replying"
       }
     ],
-    "default_action": "ignore_and_return_to_idle",
+    "default_action": "log.uart_banner",
     "timeout_bit_times": 256
-  }
+  },
+  "use_library": {
+    "name": "log",
+    "entry": "uart_banner",
+    "message": "spi_request_response idle"
+  },
+  "log_engine": "E3",
+  "log": "spi_request_response idle"
 }

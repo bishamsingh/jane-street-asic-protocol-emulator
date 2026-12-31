@@ -2,7 +2,6 @@
   "protocol": "i2c_request_response_v1",
   "description": "Minimal I2C slave: 7-bit address, write request / read response, CRC8 on payload",
   "interface_type": "i2c",
-
   "1_physical_timing": {
     "baud_rate": 100000,
     "scl_hz": 100000,
@@ -13,7 +12,6 @@
     "inter_frame_gap_bit_times": 1,
     "clock_stretching": false
   },
-
   "2_framing": {
     "start_condition": "i2c_start",
     "length_determination": "fixed",
@@ -23,7 +21,6 @@
     "own_address": "0x42",
     "ack_policy": "ack_own_address_and_bytes"
   },
-
   "3_error_detection": {
     "method": "crc8",
     "polynomial": "0x07",
@@ -31,33 +28,69 @@
     "placement": "last_byte_of_frame",
     "coverage": "all_payload_bytes"
   },
-
   "4_higher_level_behaviour": {
     "role": "slave",
-    "states": ["idle", "addressed", "receiving", "processing", "replying"],
+    "states": [
+      "idle",
+      "addressed",
+      "receiving",
+      "processing",
+      "replying"
+    ],
     "recognized_messages": [
       {
         "name": "echo_request",
-        "match": { "byte0": "0x01", "byte1": "0x00" },
+        "match": {
+          "byte0": "0x01",
+          "byte1": "0x00"
+        },
         "extract_fields": [
-          { "name": "sequence", "offset": 2, "length": 1 },
-          { "name": "payload", "offset": 3, "length": 4 }
+          {
+            "name": "sequence",
+            "offset": 2,
+            "length": 1
+          },
+          {
+            "name": "payload",
+            "offset": 3,
+            "length": 4
+          }
         ],
         "response": {
-          "template": ["0x81", "0x00", "{sequence}", "{payload}", "{crc}"]
+          "template": [
+            "0x81",
+            "0x00",
+            "{sequence}",
+            "{payload}",
+            "{crc}"
+          ]
         },
         "next_state": "replying"
       },
       {
         "name": "status_request",
-        "match": { "byte0": "0x02" },
+        "match": {
+          "byte0": "0x02"
+        },
         "response": {
-          "template": ["0x82", "0x00", "0x01", "{crc}"]
+          "template": [
+            "0x82",
+            "0x00",
+            "0x01",
+            "{crc}"
+          ]
         },
         "next_state": "replying"
       }
     ],
-    "default_action": "nack_and_return_to_idle",
+    "default_action": "log.uart_banner",
     "timeout_bit_times": 1000
-  }
+  },
+  "use_library": {
+    "name": "log",
+    "entry": "uart_banner",
+    "message": "i2c_request_response idle"
+  },
+  "log_engine": "E3",
+  "log": "i2c_request_response idle"
 }

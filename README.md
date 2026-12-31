@@ -18,10 +18,10 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
 - `protocols/<name>/` + `tools/json_to_binary.py` — one folder per protocol (JSON, `.bin`, related assets); wire recipes in `tools/lib_*.py`
   - `uart_echo/` — `use_library: {name: uart, entry: echo_on_tx}` → Hello World RX/TX echo (`tools/lib_uart.py`)
   - `spi_echo/` — `use_library: {name: spi, entry: slave_echo_byte}` → mode-0 slave MOSI→mailbox→MISO (`tools/lib_spi.py`; CH5 pins CS/SCLK/MOSI/MISO)
-  - `i2c_skeleton/` — `use_library: {name: i2c, entry: skeleton}` → compile/link path only (`tools/lib_i2c.py`; wire slave TBD)
-  - `uart_request_response/` — Jane Street starter (worked example)
-  - `spi_request_response/`, `i2c_request_response/` — layered authoring starters (bring-up image unless `use_library` is set)
-  - `usb_low_speed_stub/`, `ethernet_10mbit_stub/` — stretch stubs (authoring only; compiler still emits bring-up demo image)
+  - `i2c_skeleton/` — UART log banner via `lib_log` (wire I²C TBD)
+  - `uart_request_response/`, `spi_request_response/`, `i2c_request_response/` — layered sketches; inactive wire → `lib_log` UART banner on E3
+  - `usb_low_speed_stub/`, `ethernet_10mbit_stub/` — stretch stubs; same UART log banner until real wire libs exist
+  - `tools/lib_log.py` — `.bin`-only UART text logger (`log_engine` + `message` / `log`)
   - `market_order_toy/` — compiler **emits** MD→mailbox→book→TX pipeline (`MARKET_ORDER_MAP.md`, `apple_stream.txt`); E1 order reader still HALT
 - `test/` — cocotb + iverilog (`cd test && make -B`): LOAD, protocol bins, UART Hello World, SPI slave echo, `test_io_rx_tx_loopback`
 

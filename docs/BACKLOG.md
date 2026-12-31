@@ -10,9 +10,14 @@ Tracked work beyond the current green UART / SPI / market-order path.
   Prefer general I/O fabric (composites + `uio` in RUN) so other protocols gain flexibility.  
   Harden/GDS refresh ~1–2 h when ready — not required for day-to-day RTL sim.
 
+## Done recently
+
+- [x] Inactive protocols use **`lib_log.uart_banner`** (UART TX text in `.bin`, `log_engine` E3) instead of bring-up / HALT
+
 ## Later / open
 
-- [ ] I²C wire slave (flesh `lib_i2c` beyond `skeleton`)
+- [ ] JSON `"log": "…"` on state/message hooks (compiler splices puts; still `.bin`-only)
+- [ ] I²C wire slave (flesh `lib_i2c` beyond skeleton)
 - [ ] USB low-speed stretch (beyond authoring stub)
 - [ ] Richer JSON → ISA compiler (general layer emission)
 - [ ] Contest submission write-up / demo materials
