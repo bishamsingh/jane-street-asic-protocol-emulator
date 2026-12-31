@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Jane Street protocol-emulator top.
- * Loader + shared Memory (512 B). Engines / Timing / pin managers follow.
+ * Loader + Shared Memory + Timing + Pin manager (LOAD/RUN mux).
  * See docs/DESIGN.md.
  */
 
@@ -24,22 +24,38 @@ module tt_um_bishamsingh_proto_emu (
   localparam integer NUM_ENGINES = 4;
   localparam integer AW          = $clog2(DEPTH);
 
-  // LOAD pins (DESIGN pin-manager CH3 / CH4 / CH2)
-  wire load_req  = ui_in[0];
-  wire load_done = ui_in[1];
-  wire load_stb  = ui_in[2];
-  wire [7:0] load_data = uio_in;
+  // Default timing until image overlay (50 MHz / 115200 ≈ 434)
+  localparam [15:0] DEFAULT_BIT_DIV = 16'd434;
+  localparam [7:0]  DEFAULT_OS      = 8'd16;
 
   wire load_ack;
   wire run_ready;
   wire load_err;
   wire load_busy;
 
+  wire       load_req;
+  wire       load_done;
+  wire       load_stb;
+  wire [7:0] load_data;
+
   wire             mem_wr_en;
   wire [AW-1:0]   mem_wr_addr;
   wire [7:0]      mem_wr_data;
   wire [AW-1:0]   mem_rd_addr;
   wire [7:0]      mem_rd_data;
+
+  wire bit_tick;
+  wire baud16_tick;
+  wire pin_err;
+
+  // Engine PM unused until PR-6
+  wire       eng_req = 1'b0;
+  wire [3:0] eng_cmd = 4'd0;
+  wire [3:0] eng_ch = 4'd0;
+  wire [7:0] eng_wdata = 8'd0;
+  wire [7:0] eng_rdata;
+  wire       eng_done;
+  wire       eng_err;
 
   shared_mem #(
       .DEPTH(DEPTH)
@@ -75,13 +91,44 @@ module tt_um_bishamsingh_proto_emu (
       .mem_rd_data(mem_rd_data)
   );
 
-  // CH4 status on uo[3:0]; TX (uo[7]) idle until engines
-  assign uo_out = {1'b0, 3'b000, load_busy, load_err, run_ready, load_ack};
+  timing_unit u_timing (
+      .clk         (clk),
+      .rst_n       (rst_n),
+      .enable      (run_ready),
+      .bit_div     (DEFAULT_BIT_DIV),
+      .oversample  (DEFAULT_OS),
+      .bit_tick    (bit_tick),
+      .baud16_tick (baud16_tick)
+  );
 
-  // LOAD: uio is input data bus
-  assign uio_out = 8'h00;
-  assign uio_oe  = 8'h00;
+  pin_manager u_pins (
+      .clk         (clk),
+      .rst_n       (rst_n),
+      .ui_in       (ui_in),
+      .uo_out      (uo_out),
+      .uio_in      (uio_in),
+      .uio_out     (uio_out),
+      .uio_oe      (uio_oe),
+      .load_ack    (load_ack),
+      .run_ready   (run_ready),
+      .load_err    (load_err),
+      .load_busy   (load_busy),
+      .load_req    (load_req),
+      .load_done   (load_done),
+      .load_stb    (load_stb),
+      .load_data   (load_data),
+      .bit_tick    (bit_tick),
+      .baud16_tick (baud16_tick),
+      .eng_req     (eng_req),
+      .eng_cmd     (eng_cmd),
+      .eng_ch      (eng_ch),
+      .eng_wdata   (eng_wdata),
+      .eng_rdata   (eng_rdata),
+      .eng_done    (eng_done),
+      .eng_err     (eng_err),
+      .pin_err     (pin_err)
+  );
 
-  wire _unused = &{ena, ui_in[7:3], 1'b0};
+  wire _unused = &{ena, eng_rdata, eng_done, eng_err, pin_err, bit_tick, baud16_tick, 1'b0};
 
 endmodule

@@ -15,6 +15,8 @@ project:
   source_files:
     - "shared_mem.v"
     - "image_loader.v"
+    - "timing_unit.v"
+    - "pin_manager.v"
     - "project.v"
 
 # Pinout — LOAD path now; RX/TX used when engines land.

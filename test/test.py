@@ -114,3 +114,20 @@ async def test_load_bad_magic(dut):
     status = await load_image(dut, bytes(img))
     assert status & 0x4, f"expected load_err, status={status:#x}"
     assert not (status & 0x2), "run_ready should stay low"
+
+
+@cocotb.test()
+async def test_load_golden_bin(dut):
+    """Load protocols/simple_request_response.bin produced by the compiler."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    golden = Path(__file__).resolve().parents[1] / "protocols" / "simple_request_response.bin"
+    img = golden.read_bytes()
+    assert img[:2] == b"JS"
+    status = await load_image(dut, img)
+    assert status & 0x2, f"expected run_ready for golden, status={status:#x}"
+    assert not (status & 0x4)

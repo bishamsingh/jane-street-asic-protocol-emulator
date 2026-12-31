@@ -26,7 +26,9 @@ Use shared tables (`LD_TBL`), multi-engine split (RX / parse / check / respond),
 - Repo: `bishamsingh/jane-street-asic-protocol-emulator`; top `tt_um_bishamsingh_proto_emu` with Loader + 512 B Shared Memory.
 - DESIGN rewritten to Loader + shared image + pin managers + Timing + N engines + ISA.
 - DESIGN locks: ISA encodings, pin channels, N=4 / MEM=512 B, CRC8 keep, JSON→image map.
-- RTL: `shared_mem.v`, `image_loader.v`, `project.v`; cocotb load good/bad magic tests pass.
+- RTL: Loader + Memory + `timing_unit.v` + `pin_manager.v` (LOAD/RUN mux).
+- Compiler: production `tools/json_to_binary.py` + golden `protocols/simple_request_response.bin`.
+- Cocotb: idle, good/bad magic, golden 512 B load — all pass.
 
 ## Constraints
 ~32k cells; all digital; volatile Memory; 50 MHz `clk`; no PLL.
