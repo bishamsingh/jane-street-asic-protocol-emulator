@@ -389,14 +389,21 @@ async def test_load_golden_bin(dut):
     status = await load_image(dut, img)
     assert status & 0x2, f"expected run_ready for golden, status={status:#x}"
     assert not (status & 0x4)
-    # E0-E2 HALT; E3 demo drives wire_tx then HALTs
+    # uart_request_response → lib_log banner on E3 (loops); E0–E2 HALT
     await ClockCycles(dut.clk, 400)
     if is_rtl_hierarchy(dut):
         assert int(dut.user_project.u_eng0.halted.value) == 1
         assert int(dut.user_project.u_eng1.halted.value) == 1
         assert int(dut.user_project.u_eng2.halted.value) == 1
-        assert int(dut.user_project.u_eng3.halted.value) == 1
-    assert (int(dut.uo_out.value) >> 7) & 1 == 1, "golden E3 demo should drive wire_tx high"
+        assert int(dut.user_project.u_eng3.halted.value) == 0, "E3 log banner should run"
+    # Banner eventually drives start bits; wait for a low on TX
+    saw_low = False
+    for _ in range(BIT_CYCLES * 40):
+        if ((int(dut.uo_out.value) >> 7) & 1) == 0:
+            saw_low = True
+            break
+        await ClockCycles(dut.clk, 1)
+    assert saw_low, "expected UART start bit from log banner on wire_tx"
 
 
 @cocotb.test()
