@@ -56,4 +56,11 @@ Exact byte layouts live in the JSON `4_higher_level_behaviour` section.
 
 ## Status
 
-v1 `json_to_binary.py` still emits the shared bring-up image (not this map’s code). This file locks **slots** for the next compiler pass.
+`json_to_binary.py` **emits** this map for `market_order_toy*` (3328 B image):
+
+- **E0** `MD_READER`: `PM_GET` → mailbox `0x3C1` + flag `0x3C0`
+- **E1** `HALT` (order reader reserved)
+- **E2** `BOOK_BRIDGE`: on flag → `book[0]` @ `0x400` + ack mailbox `0x3C4`/`0x3C5`
+- **E3** `ACK_TX`: ack mailbox → `PM_PUT` on CH1
+
+Full UART frame parse / matcher still TBD; bit-level MD→TX path is what cocotb checks today.

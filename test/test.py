@@ -274,6 +274,41 @@ async def test_isa_pm_put_tx(dut):
 
 
 @cocotb.test()
+async def test_market_order_emit_io(dut):
+    """Load compiler-emitted market_order_toy.bin; RX bit should reach TX via mailbox/book."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    path = Path(__file__).resolve().parents[1] / "protocols" / "market_order_toy.bin"
+    img = path.read_bytes()
+    assert len(img) >= 0x400, f"expected map-sized image, got {len(img)}"
+    assert img[8] == 0x40 and img[0x16] == 1, "E0@0x40 P=0, E3 P=1"
+
+    status = await load_image(dut, img)
+    assert status & 0x2, f"run_ready expected, {status:#x}"
+    assert not (status & 0x4)
+
+    await set_wire_rx(dut, 0)
+    await ClockCycles(dut.clk, 2000)
+    s0 = await sample_io(dut)
+    dut._log.info("market_order rx=0 %s", s0)
+    assert s0["wire_tx"] == 0
+
+    await set_wire_rx(dut, 1)
+    await ClockCycles(dut.clk, 4000)
+    s1 = await sample_io(dut)
+    dut._log.info("market_order rx=1 %s", s1)
+    assert s1["wire_tx"] == 1, f"TX should follow MD pipeline, got {s1}"
+
+    assert int(dut.user_project.u_eng0.fault.value) == 0
+    assert int(dut.user_project.u_eng2.fault.value) == 0
+    assert int(dut.user_project.u_eng3.fault.value) == 0
+
+
+@cocotb.test()
 async def test_io_rx_tx_loopback(dut):
     """After LOAD, drive wire_rx (ui_in[7]) and observe wire_tx (uo_out[7]) follow."""
     clock = Clock(dut.clk, 20, unit="ns")
