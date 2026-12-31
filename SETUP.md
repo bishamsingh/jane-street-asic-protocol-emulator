@@ -50,6 +50,12 @@ PicoRV32 was explored briefly and removed. The tapeout path is the sequencer + h
 
 After GDS exists: open https://gds-explorer.tinytapeout.com/ → **Load Local GDS/OAS** → `runs/wokwi/final/gds/tt_um_bishamsingh_proto_emu.gds`. Prefer PDK **`ihp-sg13cmos5l`** if listed (featured demos often use `ihp-sg13g2`). Switch-level sim on this ~100k-instance design will be very slow — use for layout smoke only; cocotb remains functional truth. **Commander** (demoboard) is post-silicon.
 
+## CI notes (GDS workflow)
+
+- **SRAM GDS:** `src/macros/RM_IHPSG13_1P_2048x32_c2_bm_bist.gds` is the PDK macro with illegal Sky130 `prBoundary` layer `(235,4)` stripped (`tools/strip_gds_layers.py`). Pointed from `src/config.json` so TT precheck layer check passes.
+- **Gate-level tests:** LibreLane flattens hierarchy; cocotb peeks of `u_eng*` / `u_mem` are RTL-only. GL runs keep pin-level checks.
+- **GitHub Pages (viewer job):** Repo → **Settings** → **Pages** → Build and deployment **Source** = **GitHub Actions** (not “Deploy from a branch”). Then re-run the `gds` / `viewer` workflow.
+
 ## Not done yet
 
 - Submission write-up (PR-8).

@@ -6,6 +6,25 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge
 
 
+def is_rtl_hierarchy(dut) -> bool:
+    """True when engines/memory exist as hierarchy (RTL sim).
+
+    Gate-level netlists are flattened: u_eng0 / u_mem are not child handles.
+    """
+    try:
+        _ = dut.user_project.u_eng0
+        return True
+    except AttributeError:
+        return False
+
+
+def eng(dut, idx: int):
+    """Return engine handle, or None under gate-level sim."""
+    if not is_rtl_hierarchy(dut):
+        return None
+    return getattr(dut.user_project, f"u_eng{idx}")
+
+
 def crc8(data: bytes, poly: int = 0x07, init: int = 0x00) -> int:
     crc = init
     for b in data:
@@ -117,7 +136,9 @@ async def push_bytes(
 
 
 def peek_sram_byte(dut, addr: int) -> int:
-    """Read one byte from the behavioural SRAM model (sim only)."""
+    """Read one byte from the behavioural SRAM model (RTL sim only)."""
+    if not is_rtl_hierarchy(dut):
+        raise RuntimeError("peek_sram_byte requires RTL hierarchy (not GL)")
     mem = dut.user_project.u_mem.sram.i_SRAM_1P_behavioral_bm_bist.memory
     word = int(mem[addr >> 2].value)
     return (word >> (8 * (addr & 3))) & 0xFF
@@ -125,6 +146,14 @@ def peek_sram_byte(dut, addr: int) -> int:
 
 def peek_sram_bytes(dut, addr: int, n: int) -> bytes:
     return bytes(peek_sram_byte(dut, addr + i) for i in range(n))
+
+
+def assert_no_engine_fault(dut, *idxs: int) -> None:
+    """Skip under GL where engine handles are flattened away."""
+    for i in idxs:
+        e = eng(dut, i)
+        if e is not None:
+            assert int(e.fault.value) == 0, f"E{i} faulted"
 
 
 async def capture_tx_bits(dut, nbits: int, cycles_per_bit: int = BIT_CYCLES) -> list[int]:
@@ -311,10 +340,11 @@ async def test_load_golden_bin(dut):
     assert not (status & 0x4)
     # E0-E2 HALT; E3 demo drives wire_tx then HALTs
     await ClockCycles(dut.clk, 400)
-    assert int(dut.user_project.u_eng0.halted.value) == 1
-    assert int(dut.user_project.u_eng1.halted.value) == 1
-    assert int(dut.user_project.u_eng2.halted.value) == 1
-    assert int(dut.user_project.u_eng3.halted.value) == 1
+    if is_rtl_hierarchy(dut):
+        assert int(dut.user_project.u_eng0.halted.value) == 1
+        assert int(dut.user_project.u_eng1.halted.value) == 1
+        assert int(dut.user_project.u_eng2.halted.value) == 1
+        assert int(dut.user_project.u_eng3.halted.value) == 1
     assert (int(dut.uo_out.value) >> 7) & 1 == 1, "golden E3 demo should drive wire_tx high"
 
 
@@ -371,10 +401,11 @@ async def test_isa_pm_put_tx(dut):
     status = await load_image(dut, bytes(img))
     assert status & 0x2, f"run_ready expected, {status:#x}"
     await ClockCycles(dut.clk, 400)
-    eng0 = dut.user_project.u_eng0
-    assert int(eng0.fault.value) == 0, "engine faulted"
+    eng0 = eng(dut, 0)
+    if eng0 is not None:
+        assert int(eng0.fault.value) == 0, "engine faulted"
+        assert int(eng0.halted.value) == 1
     assert (int(dut.uo_out.value) >> 7) & 1 == 1, f"expected wire_tx high, uo={int(dut.uo_out.value):#x}"
-    assert int(eng0.halted.value) == 1
 
 
 @cocotb.test()
@@ -400,6 +431,11 @@ async def test_order_stream(dut):
     # Allow E3 to finish the last ack TX (8 bits + slack)
     await ClockCycles(dut.clk, BIT_CYCLES * 24)
 
+    if not is_rtl_hierarchy(dut):
+        # GL: mailbox SRAM peeks unavailable; pin-level smoke only.
+        dut._log.info("GL: skip mailbox counters; run_ready already checked")
+        return
+
     order_count = peek_sram_byte(dut, 0x3C8)
     md_count = peek_sram_byte(dut, 0x3C9)
     seen = peek_sram_byte(dut, 0x3CA)
@@ -414,8 +450,7 @@ async def test_order_stream(dut):
     assert order_count == 2, f"expected 2 orders, got {order_count}"
     assert md_count == 2, f"expected 2 md ticks, got {md_count}"
     assert seen == 1, f"expected ORD_SEEN sticky, got {seen}"
-    assert int(dut.user_project.u_eng0.fault.value) == 0
-    assert int(dut.user_project.u_eng3.fault.value) == 0
+    assert_no_engine_fault(dut, 0, 3)
     # E3 should have drained at least one ack (flag cleared after TX)
     assert ack_flag == 0, f"expected ACK_FLAG cleared after TX, got {ack_flag}"
 
@@ -450,6 +485,10 @@ async def test_apple_trigger_stream(dut):
     await push_bytes(dut, wire, gap_bits=24)
     await ClockCycles(dut.clk, BIT_CYCLES * 40)
 
+    if not is_rtl_hierarchy(dut):
+        dut._log.info("GL: skip apple mailbox/text peeks after stream push")
+        return
+
     fire = peek_sram_byte(dut, 0x3DB)
     armed = peek_sram_byte(dut, 0x3D0)
     fault0 = int(dut.user_project.u_eng0.fault.value)
@@ -469,6 +508,10 @@ async def test_apple_trigger_stream(dut):
 async def test_uart_echo_mailbox(dut):
     """Push bytes on RX; check echo mailbox then flag clear after TX."""
     from pathlib import Path
+
+    if not is_rtl_hierarchy(dut):
+        # Needs mailbox peeks + bit_tick sync; covered by RTL and hello TX path.
+        return
 
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
@@ -531,6 +574,11 @@ async def test_uart_hello_world(dut):
     await set_wire_rx(dut, 1)
     await ClockCycles(dut.clk, BIT_CYCLES * 4)
 
+    if not is_rtl_hierarchy(dut):
+        # GL: full echo needs mailbox wait + bit_tick sync; pin LOAD already OK.
+        dut._log.info("GL: skip multi-byte echo (mailbox/bit_tick RTL helpers)")
+        return
+
     got = bytearray()
     bit_tick = dut.user_project.bit_tick
     for b in msg:
@@ -567,8 +615,7 @@ async def test_uart_hello_world(dut):
 
     text = bytes(got)
     dut._log.info("uart echo got %r", text)
-    assert int(dut.user_project.u_eng0.fault.value) == 0
-    assert int(dut.user_project.u_eng3.fault.value) == 0
+    assert_no_engine_fault(dut, 0, 3)
     assert text == msg, f"expected {msg!r}, got {text!r}"
 
 
