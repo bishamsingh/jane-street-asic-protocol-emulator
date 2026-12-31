@@ -16,6 +16,9 @@ Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/
 - `src/project.v` — top `tt_um_bishamsingh_proto_emu` (Loader, Timing, pin managers CH0–7, N=4 engines, shared memory)
 - `info.yaml` — project metadata (tiles `8x4`)
 - `protocols/` + `tools/json_to_binary.py` — JSON → shared image
+  - `uart_request_response` — Jane Street starter (worked example)
+  - `spi_request_response`, `i2c_request_response` — starter set
+  - `usb_low_speed_stub`, `ethernet_10mbit_stub` — stretch stubs (authoring only; compiler still emits bring-up demo image)
 - `test/` — cocotb + iverilog (`cd test && make -B`)
 
 ## Tiny Tapeout

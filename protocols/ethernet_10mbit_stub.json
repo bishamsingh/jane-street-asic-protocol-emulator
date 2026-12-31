@@ -1,0 +1,60 @@
+{
+  "protocol": "ethernet_10mbit_stub_v1",
+  "description": "Stretch stub: 10 Mbit Ethernet MAC-ish framing sketch (MII/RMII via Pmod) — not a full MAC",
+  "interface_type": "ethernet_10m",
+
+  "1_physical_timing": {
+    "baud_rate": 10000000,
+    "bit_rate_hz": 10000000,
+    "data_bits": 1,
+    "idle_line_state": 0,
+    "sample_point_percent": 50,
+    "inter_frame_gap_bit_times": 96,
+    "encoding": "manchester_or_mii",
+    "note": "10BASE-T magnetics/PHY off-chip; emulator drives/samples digital MII-style pins"
+  },
+
+  "2_framing": {
+    "start_condition": "preamble_sfd",
+    "preamble": "0x55 repeated",
+    "sfd": "0xD5",
+    "length_determination": "type_length_field",
+    "end_condition": "fcs_then_ifg",
+    "min_frame_bytes": 64,
+    "max_payload_bytes": 1500
+  },
+
+  "3_error_detection": {
+    "method": "crc32",
+    "polynomial": "0x04C11DB7",
+    "initial_value": "0xFFFFFFFF",
+    "placement": "frame_fcs",
+    "coverage": "da_sa_type_payload"
+  },
+
+  "4_higher_level_behaviour": {
+    "role": "endpoint",
+    "states": ["idle", "receiving", "filtering", "replying"],
+    "recognized_messages": [
+      {
+        "name": "arp_request",
+        "match": { "ethertype": "0x0806", "oper": "0x0001" },
+        "response": {
+          "template": ["arp_reply", "{sha}", "{spa}", "{crc32}"]
+        },
+        "next_state": "replying"
+      },
+      {
+        "name": "ipv4_icmp_echo",
+        "match": { "ethertype": "0x0800", "protocol": "0x01", "icmp_type": "0x08" },
+        "response": {
+          "template": ["icmp_echo_reply", "{payload}", "{crc32}"]
+        },
+        "next_state": "replying"
+      }
+    ],
+    "default_action": "drop",
+    "timeout_bit_times": 100000,
+    "status": "stub_authoring_only"
+  }
+}

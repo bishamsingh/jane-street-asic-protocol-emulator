@@ -28,6 +28,7 @@ Use shared tables (`LD_TBL`), multi-engine split (RX / parse / check / respond),
 - DESIGN locks: ISA encodings, pin channels, N=4 / MEM=8192 B (SRAM), CRC8 keep, JSON→image map; compiler owns layout.
 - RTL: Loader + Memory + Timing + pin manager + **engines ×4** (ISA) + mem/pm arbiters.
 - Compiler: production `tools/json_to_binary.py` + golden `protocols/uart_request_response.bin`.
+- Protocol JSON set: UART, SPI, I2C (starters) + USB LS / 10M Ethernet (stretch stubs).
 - Cocotb: load paths + golden HALT + ISA PM_PUT→TX — pass.
 
 ## Constraints
