@@ -141,6 +141,27 @@ async def test_load_golden_bin(dut):
 
 
 @cocotb.test()
+async def test_load_all_protocol_bins(dut):
+    """Every protocols/*.bin must LOAD with run_ready (v1 compiler images)."""
+    from pathlib import Path
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    proto_dir = Path(__file__).resolve().parents[1] / "protocols"
+    bins = sorted(proto_dir.glob("*.bin"))
+    assert bins, f"no .bin files in {proto_dir}"
+
+    for path in bins:
+        await reset_dut(dut)
+        img = path.read_bytes()
+        assert img[:2] == b"JS", f"{path.name}: bad magic"
+        status = await load_image(dut, img)
+        assert status & 0x2, f"{path.name}: expected run_ready, status={status:#x}"
+        assert not (status & 0x4), f"{path.name}: unexpected load_err"
+
+
+@cocotb.test()
 async def test_isa_pm_put_tx(dut):
     """E0: SET X,1; MOV OSR,X; PM_PUT; HALT — with P=1 drives uo[7]."""
     clock = Clock(dut.clk, 20, unit="ns")
