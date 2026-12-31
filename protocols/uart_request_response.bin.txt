@@ -1,4 +1,4 @@
-; Protocol image — simple_request_response_v1
+; Protocol image — uart_request_response_v1
 ; Total size: ~48 bytes (illustrative)
 
 00:  01 00          ; magic + version

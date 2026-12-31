@@ -1,5 +1,5 @@
 {
-  "protocol": "simple_request_response_v1",
+  "protocol": "uart_request_response_v1",
   "description": "Minimal framed request/response over UART or FIFO",
   "interface_type": "uart",
 
