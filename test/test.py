@@ -122,6 +122,10 @@ def peek_sram_byte(dut, addr: int) -> int:
     return (word >> (8 * (addr & 3))) & 0xFF
 
 
+def peek_sram_bytes(dut, addr: int, n: int) -> bytes:
+    return bytes(peek_sram_byte(dut, addr + i) for i in range(n))
+
+
 async def capture_tx_bits(dut, nbits: int, cycles_per_bit: int = BIT_CYCLES) -> list[int]:
     bits = []
     for _ in range(nbits):
@@ -373,6 +377,51 @@ async def test_order_stream(dut):
     assert int(dut.user_project.u_eng3.fault.value) == 0
     # E3 should have drained at least one ack (flag cleared after TX)
     assert ack_flag == 0, f"expected ACK_FLAG cleared after TX, got {ack_flag}"
+
+
+@cocotb.test()
+async def test_apple_trigger_stream(dut):
+    """Feed apple_stream.txt; chip fires BUY 100 APPLE 120 on matching sell."""
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / "tools"))
+    from apple_stream_codec import encode_file, reference_match
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    stream_path = root / "protocols" / "apple_stream.txt"
+    expect = reference_match(stream_path)
+    assert expect is not None, "golden reference did not fire"
+    wire = encode_file(stream_path)
+    dut._log.info("apple wire bytes (%d): %s", len(wire), list(wire))
+
+    status = await load_image(
+        dut, (root / "protocols" / "market_order_toy.bin").read_bytes()
+    )
+    assert status & 0x2, f"run_ready expected, {status:#x}"
+
+    await set_wire_rx(dut, 1)
+    await ClockCycles(dut.clk, BIT_CYCLES * 4)
+    await push_bytes(dut, wire, gap_bits=24)
+    await ClockCycles(dut.clk, BIT_CYCLES * 40)
+
+    fire = peek_sram_byte(dut, 0x3DB)
+    armed = peek_sram_byte(dut, 0x3D0)
+    fault0 = int(dut.user_project.u_eng0.fault.value)
+    out = peek_sram_bytes(dut, 0x0C00, 20)
+    text = out.split(b"\0", 1)[0].decode("ascii", errors="replace")
+    dut._log.info(
+        "apple fire=%d armed=%d fault=%d out=%r", fire, armed, fault0, text
+    )
+    assert fault0 == 0, "E0 faulted"
+    assert armed == 1, f"trigger should be armed, got {armed}"
+    assert fire >= 1, f"expected match fire, fire_count={fire}"
+    assert text.strip() == "BUY 100 APPLE 120", f"chip out {text!r}"
+    dut._log.info("CHIP OUT: %s", text.strip())
 
 
 @cocotb.test()

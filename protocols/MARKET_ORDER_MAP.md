@@ -73,4 +73,9 @@ Exact byte layouts live in the JSON `4_higher_level_behaviour` section.
 - **E2** `HALT` (book/matcher reserved)
 - **E3** `ACK_TX_A0`: software-paced poll of `ACK_FLAG`; on set, fast `PM_PUT` bit-bang of `0xA0` (no `PM_TICK`, so E0 keeps the pin arbiter for start-bit waits)
 
-Cocotb `test_order_stream` pushes UART-ish frames `[0x10,0x10,0x20,0x20]` (start low ×2, 8 data, stop high) on `wire_rx` and asserts mailbox counts. Full multi-byte UART framing / matcher still TBD.
+Cocotb:
+
+- `test_order_stream` — `[0x10,0x10,0x20,0x20]` → order/md counts
+- `test_apple_trigger_stream` — `protocols/apple_stream.txt` → arm on `0x30`, match sell `0x22,px,qty` when `px==120` and `qty==100`, result text at `0x0C00`: `BUY 100 APPLE 120`
+
+Wire codec: `tools/apple_stream_codec.py`.

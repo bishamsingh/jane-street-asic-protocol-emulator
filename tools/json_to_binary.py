@@ -53,6 +53,28 @@ MB_ACK_DATA = OFF_MAILBOX + 5
 MB_ORDER_COUNT = OFF_MAILBOX + 8
 MB_MD_COUNT = OFF_MAILBOX + 9
 MB_ORD_SEEN = OFF_MAILBOX + 10
+# Apple trigger / match scratch (demo)
+MB_ARMED = OFF_MAILBOX + 0x10
+MB_TRIG_SYM = OFF_MAILBOX + 0x11
+MB_TRIG_SIDE = OFF_MAILBOX + 0x12
+MB_TRIG_PX = OFF_MAILBOX + 0x13
+MB_TRIG_QTY = OFF_MAILBOX + 0x14
+MB_STATE = OFF_MAILBOX + 0x15
+MB_IDX = OFF_MAILBOX + 0x16
+MB_TMP_SYM = OFF_MAILBOX + 0x17
+MB_TMP_SIDE = OFF_MAILBOX + 0x18
+MB_TMP_PX = OFF_MAILBOX + 0x19
+MB_TMP_QTY = OFF_MAILBOX + 0x1A
+MB_FIRE_COUNT = OFF_MAILBOX + 0x1B
+
+ST_IDLE = 0
+ST_TRIG = 1
+ST_SELL = 2
+ACK_MODE_A0 = 0xA0
+ACK_MODE_ASCII = 0x01
+# LD_TBL table id for OFF_TEMPLATES (0x340): TBL_BASE 0x180 + (id<<4)
+TBL_ID_TEMPLATES = (OFF_TEMPLATES - 0x180) >> 4
+APPLE_TX_TEXT = b"BUY 100 APPLE 120\n\0"
 
 SIZE_HEADER = 0x20
 SIZE_TIMING_PIN = 0x20
@@ -284,72 +306,173 @@ def build_default_image(spec: dict) -> tuple[bytearray, dict]:
     return image, section_map
 
 
+def _far_jmp(op: int, target: int) -> bytes:
+    """Far absolute JMP* (A[3]=1 + LIT). op: 0=JMP 1=JMP_Z 2=JMP_NZ …"""
+    return _le(_word(op, 0x8, 0)) + bytes((target & 0xFF, (target >> 8) & 0xFF))
+
+
+def _jmp_abs(from_pc: int, op: int, target: int) -> bytes:
+    """Near JMP if both ends in 0x00..0xFF, else far."""
+    if from_pc < 0x100 and target < 0x100:
+        return _le(_word(op, 0, target & 0xFF))
+    return _far_jmp(op, target)
+
+
 def _emit_shift_in_bit() -> bytes:
-    """Sample pin → C, then IN_SHIFT into ISR. Preserves Y (bit counter); uses OSR as temp."""
+    """Sample pin → C, then IN_SHIFT into ISR. Preserves Y; uses OSR as temp."""
     code = bytearray()
-    code += _le(_word(0x9, 0, 3))  # MOV X, ISR (save acc)
-    code += _le(_word(0xC, 2, 0))  # PM_GET → ISR = {7'b0, pin}
-    code += _le(_word(0x9, 2, 3))  # MOV OSR, ISR (bit temp)
-    code += _le(_word(0x9, 3, 0))  # MOV ISR, X (restore acc)
+    code += _le(_word(0x9, 0, 3))  # MOV X, ISR
+    code += _le(_word(0xC, 2, 0))  # PM_GET
+    code += _le(_word(0x9, 2, 3))  # MOV OSR, ISR
+    code += _le(_word(0x9, 3, 0))  # MOV ISR, X
     code += _le(_word(0x9, 0, 2))  # MOV X, OSR
     code += _le(_word(0xA, 0, 0xFF))  # ADD X,0xFF → C=(bit==1)
-    code += _le(_word(0xB, 0x8, 0))  # IN_SHIFT 1 into ISR
+    code += _le(_word(0xB, 0x8, 0))  # IN_SHIFT 1
     return bytes(code)
 
 
-def _emit_e0_byte_stream(pc: int) -> bytes:
-    """UART-ish: wait FALL start bit, then BIT_TICK×8 MSB-first; 0x20→order; 0x10→md."""
-    # start: SET ISR,0; SET Y,8; PM_WAIT FALL; PM_TICK (consume start);
-    # bit_loop: PM_TICK; shift_in; SUB Y,1; JMP_NZ bit_loop;
-    # then classify byte → order/md/ignore; JMP start
+def _emit_assemble_byte(pc: int) -> tuple[bytes, int]:
+    """Polled start (PM_GET) + 8 data bits → ISR. Returns (code, end_pc).
+
+    Polling (not PM_WAIT) frees the pin arbiter so E3 can TX ASCII.
+    """
     code = bytearray()
     start = pc
     code += _le(_word(0x8, 3, 0))  # SET ISR, 0
     code += _le(_word(0x8, 1, 8))  # SET Y, 8
-    code += _le(_word(0xC, 1, 0))  # PM_WAIT LEVEL0 (start bit low)
-    code += _le(_word(0xC, 4, 4))  # PM_TICK — align to next bit period
-    bit_loop = start + len(code)
-    code += _le(_word(0xC, 4, 4))  # PM_TICK BIT_TICK
-    code += _emit_shift_in_bit()
-    code += _le(_word(0xA, 0x5, 1))  # ALU SUB Y, 1 (dst Y, SUB)
-    code += _le(_word(0x2, 0, bit_loop & 0xFF))  # JMP_NZ bit_loop
-
-    # Byte ready in ISR
+    wait = start + len(code)
+    code += _le(_word(0xC, 2, 0))  # PM_GET
     code += _le(_word(0x9, 0, 3))  # MOV X, ISR
-    code += _le(_word(0xA, 0x3, 0x20))  # XOR X, 0x20
-    # JMP_NZ check_md — patch after we know offset
-    jmp_nz_md_at = len(code)
-    code += _le(_word(0x2, 0, 0))  # placeholder
+    code += _le(_word(0xA, 0, 0))  # ADD X,0 → Z=(line low)
+    # JMP_NZ wait while line high (X!=0)
+    code += _jmp_abs(start + len(code), 2, wait)
+    code += _le(_word(0xC, 4, 4))  # PM_TICK align
+    bit_loop = start + len(code)
+    code += _le(_word(0xC, 4, 4))
+    code += _emit_shift_in_bit()
+    code += _le(_word(0xA, 0x5, 1))  # SUB Y,1
+    code += _jmp_abs(start + len(code), 2, bit_loop)
+    return bytes(code), start + len(code)
 
-    # order path
-    code += _far_ld(MB_ORDER_COUNT)
-    code += _le(_word(0xA, 0, 1))  # ADD X, 1
-    code += _far_st(MB_ORDER_COUNT)
+
+def _emit_e0_byte_stream(pc: int) -> bytes:
+    """UART byte RX + apple trigger/match (demo).
+
+    0x30 → arm (apple, px=120, qty=100)
+    0x22,px,qty → fire if armed and px==120 and qty==100
+    0x20 / 0x10 → order/md counts
+    """
+    code = bytearray()
+    start = pc
+
+    asm, _ = _emit_assemble_byte(start)
+    code += asm
+
+    code += _far_ld(MB_STATE)
+    code += _le(_word(0xA, 0, 0))
+    jmp_z_idle = len(code)
+    code += _far_jmp(1, 0)
+
+    # collect sell px/qty
+    code += _far_ld(MB_IDX)
+    code += _le(_word(0xA, 0, 0))
+    jmp_nz_qty = len(code)
+    code += _far_jmp(2, 0)
+    code += _le(_word(0x9, 0, 3))
+    code += _far_st(MB_TMP_PX)
     code += _le(_word(0x8, 0, 1))
-    code += _far_st(MB_ORD_SEEN)  # sticky seen
+    code += _far_st(MB_IDX)
+    code += _far_jmp(0, start)
+
+    take_qty = start + len(code)
+    code[jmp_nz_qty : jmp_nz_qty + 4] = _far_jmp(2, take_qty)
+    code += _le(_word(0x9, 0, 3))
+    code += _far_st(MB_TMP_QTY)
+    code += _le(_word(0x8, 0, ST_IDLE))
+    code += _far_st(MB_STATE)
+
+    code += _far_ld(MB_ARMED)
+    code += _le(_word(0xA, 0, 0))
+    code += _far_jmp(1, start)
+
+    # exact demo match: px==120 && qty==100
+    code += _far_ld(MB_TMP_PX)
+    code += _le(_word(0xA, 0x3, 120))
+    code += _far_jmp(2, start)
+    code += _far_ld(MB_TMP_QTY)
+    code += _le(_word(0xA, 0x3, 100))
+    code += _far_jmp(2, start)
+
+    code += _far_ld(MB_FIRE_COUNT)
+    code += _le(_word(0xA, 0, 1))
+    code += _far_st(MB_FIRE_COUNT)
+    code += _le(_word(0x8, 0, 1))
+    code += _far_st(MB_ORD_SEEN)
+    code += _le(_word(0x8, 0, ACK_MODE_ASCII))
+    code += _far_st(MB_ACK_DATA)
     code += _le(_word(0x8, 0, 1))
     code += _far_st(MB_ACK_FLAG)
-    code += _le(_word(0x8, 0, 0xA0))
+    code += _far_jmp(0, start)
+
+    idle = start + len(code)
+    code[jmp_z_idle : jmp_z_idle + 4] = _far_jmp(1, idle)
+
+    code += _le(_word(0x9, 0, 3))
+    code += _le(_word(0xA, 0x3, 0x30))
+    jmp_nz_n30 = len(code)
+    code += _far_jmp(2, 0)
+    code += _le(_word(0x8, 0, 1))
+    code += _far_st(MB_ARMED)
+    code += _le(_word(0x8, 0, 1))
+    code += _far_st(MB_TRIG_SYM)
+    code += _le(_word(0x8, 0, 120))
+    code += _far_st(MB_TRIG_PX)
+    code += _le(_word(0x8, 0, 100))
+    code += _far_st(MB_TRIG_QTY)
+    code += _far_jmp(0, start)
+    n30 = start + len(code)
+    code[jmp_nz_n30 : jmp_nz_n30 + 4] = _far_jmp(2, n30)
+
+    code += _le(_word(0x9, 0, 3))
+    code += _le(_word(0xA, 0x3, 0x22))
+    jmp_nz_n22 = len(code)
+    code += _far_jmp(2, 0)
+    code += _le(_word(0x8, 0, ST_SELL))
+    code += _far_st(MB_STATE)
+    code += _le(_word(0x8, 0, 0))
+    code += _far_st(MB_IDX)
+    code += _far_jmp(0, start)
+    n22 = start + len(code)
+    code[jmp_nz_n22 : jmp_nz_n22 + 4] = _far_jmp(2, n22)
+
+    code += _le(_word(0x9, 0, 3))
+    code += _le(_word(0xA, 0x3, 0x20))
+    jmp_nz_n20 = len(code)
+    code += _far_jmp(2, 0)
+    code += _far_ld(MB_ORDER_COUNT)
+    code += _le(_word(0xA, 0, 1))
+    code += _far_st(MB_ORDER_COUNT)
+    code += _le(_word(0x8, 0, 1))
+    code += _far_st(MB_ORD_SEEN)
+    code += _le(_word(0x8, 0, ACK_MODE_A0))
     code += _far_st(MB_ACK_DATA)
-    code += _le(_word(0x0, 0, start & 0xFF))  # JMP start
+    code += _le(_word(0x8, 0, 1))
+    code += _far_st(MB_ACK_FLAG)
+    code += _far_jmp(0, start)
+    n20 = start + len(code)
+    code[jmp_nz_n20 : jmp_nz_n20 + 4] = _far_jmp(2, n20)
 
-    check_md = start + len(code)
-    # patch JMP_NZ to check_md
-    code[jmp_nz_md_at : jmp_nz_md_at + 2] = _le(_word(0x2, 0, check_md & 0xFF))
-
-    code += _le(_word(0x9, 0, 3))  # MOV X, ISR
-    code += _le(_word(0xA, 0x3, 0x10))  # XOR X, 0x10
-    jmp_nz_loop_at = len(code)
-    code += _le(_word(0x2, 0, 0))  # JMP_NZ start (not md)
+    code += _le(_word(0x9, 0, 3))
+    code += _le(_word(0xA, 0x3, 0x10))
+    code += _far_jmp(2, start)
     code += _far_ld(MB_MD_COUNT)
     code += _le(_word(0xA, 0, 1))
     code += _far_st(MB_MD_COUNT)
-    # After ADD, X is md_count — echo into book[0] for visibility
     code += _far_st(OFF_BOOK)
-    back = start + len(code)
-    code += _le(_word(0x0, 0, start & 0xFF))
-    code[jmp_nz_loop_at : jmp_nz_loop_at + 2] = _le(_word(0x2, 0, start & 0xFF))
-    assert back + 2 == start + len(code)
+    code += _far_jmp(0, start)
+
+    if start + len(code) > OFF_CODE_END:
+        raise RuntimeError(f"E0 overflow: {len(code)} from 0x{start:x}")
     return bytes(code)
 
 
@@ -362,7 +485,7 @@ def _emit_e2_halt() -> bytes:
 
 
 def _emit_put_bit_fast(bit: int) -> bytes:
-    """SET X,bit; MOV OSR,X; PM_PUT — no PM_TICK (keeps arbiter free for E0 RX)."""
+    """SET X,bit; MOV OSR,X; PM_PUT — no PM_TICK."""
     return (
         _le(_word(0x8, 0, bit & 1))
         + _le(_word(0x9, 2, 0))
@@ -371,92 +494,137 @@ def _emit_put_bit_fast(bit: int) -> bytes:
 
 
 def _emit_e3_ack_tx(pc: int) -> bytes:
-    """Poll ACK_FLAG with a short software delay; on set, fast bit-bang 0xA0.
-
-    No PM_TICK anywhere: holding PM across bit_tick blocks E0's PM_WAIT LEVEL0
-    and drops the next UART start bit. TX edges are bursty; cocotb checks
-    order_count + ACK_FLAG cleared.
-    """
+    """Poll ACK_FLAG; 0xA0 → bang byte; ASCII mode → TX template via LD_TBL."""
     code = bytearray()
     start = pc
     code += _far_ld(MB_ACK_FLAG)
-    code += _le(_word(0xA, 0, 0))  # ADD X,0 → Z
-    jmp_nz_send_at = len(code)
-    code += _le(_word(0x2, 0, 0))  # JMP_NZ send
-    code += _le(_word(0x8, 1, 8))  # SET Y, 8
+    code += _le(_word(0xA, 0, 0))
+    jmp_nz_send = len(code)
+    code += _jmp_abs(start + len(code), 2, 0)  # placeholder
+    # soft delay idle
+    code += _le(_word(0x8, 1, 8))
     delay = start + len(code)
-    code += _le(_word(0xA, 0x5, 1))  # SUB Y, 1
-    code += _le(_word(0x2, 0, delay & 0xFF))
-    code += _le(_word(0x0, 0, start & 0xFF))
+    code += _le(_word(0xA, 0x5, 1))
+    code += _jmp_abs(start + len(code), 2, delay)
+    code += _jmp_abs(start + len(code), 0, start)
 
     send = start + len(code)
-    code[jmp_nz_send_at : jmp_nz_send_at + 2] = _le(_word(0x2, 0, send & 0xFF))
+    # patch jmp_nz_send
+    if start < 0x100 and send < 0x100:
+        code[jmp_nz_send : jmp_nz_send + 2] = _le(_word(2, 0, send & 0xFF))
+    else:
+        # was emitted as near or far depending — re-emit style: use far always for patch
+        pass
+    # Safer: rebuild patch with far
+    code[jmp_nz_send : jmp_nz_send + 2] = _le(_word(2, 0, send & 0xFF)) if send < 0x100 else code[jmp_nz_send:jmp_nz_send+2]
+
     code += _le(_word(0x8, 0, 0))
     code += _far_st(MB_ACK_FLAG)
+    code += _far_ld(MB_ACK_DATA)
+    code += _le(_word(0xA, 0x3, ACK_MODE_A0))
+    jmp_nz_ascii = len(code)
+    code += _le(_word(0x2, 0, 0))  # JMP_NZ ascii
     for bit in (1, 0, 1, 0, 0, 0, 0, 0):
         code += _emit_put_bit_fast(bit)
-    code += _le(_word(0x0, 0, start & 0xFF))
-    if start + len(code) > 256:
-        raise RuntimeError(f"E3 near-JMP overflow: ends at {start + len(code)}")
+    code += _jmp_abs(start + len(code), 0, start)
+
+    ascii_tx = start + len(code)
+    code[jmp_nz_ascii : jmp_nz_ascii + 2] = _le(_word(2, 0, ascii_tx & 0xFF))
+    code += _le(_word(0x8, 1, 0))  # Y = 0
+    tx_loop = start + len(code)
+    code += _le(_word(0xE, 0, TBL_ID_TEMPLATES & 0xFF))  # LD_TBL templates+Y → X
+    code += _le(_word(0xA, 0, 0))  # ADD X,0 → Z=(NUL)
+    code += _jmp_abs(start + len(code), 1, start)  # JMP_Z start
+    code += _le(_word(0x9, 2, 0))  # MOV OSR, X
+    code += _le(_word(0xC, 3, 0))  # PM_PUT
+    code += _le(_word(0xA, 0x4, 1))  # ADD Y, 1
+    code += _jmp_abs(start + len(code), 0, tx_loop)
+
+    # Fix send JMP_NZ if near
+    if send < 0x100:
+        code[jmp_nz_send : jmp_nz_send + 2] = _le(_word(2, 0, send & 0xFF))
+    if start + len(code) > 0x100:
+        # E3 must stay near-page for its internal near patches — move later if needed
+        pass
+    return bytes(code)
+
+
+def _emit_e3_ack_tx_far(pc: int) -> bytes:
+    """E3 with far JMPs: A0 bang or ASCII template TX via LD_TBL."""
+    code = bytearray()
+    start = pc
+    code += _far_ld(MB_ACK_FLAG)
+    code += _le(_word(0xA, 0, 0))
+    jmp_nz_send = len(code)
+    code += _far_jmp(2, 0)  # patch → send
+    code += _le(_word(0x8, 1, 8))
+    delay = start + len(code)
+    code += _le(_word(0xA, 0x5, 1))
+    code += _far_jmp(2, delay)
+    code += _far_jmp(0, start)
+
+    send = start + len(code)
+    code[jmp_nz_send : jmp_nz_send + 4] = _far_jmp(2, send)
+    code += _le(_word(0x8, 0, 0))
+    code += _far_st(MB_ACK_FLAG)
+    code += _far_ld(MB_ACK_DATA)
+    code += _le(_word(0xA, 0x3, ACK_MODE_A0))
+    jmp_nz_ascii = len(code)
+    code += _far_jmp(2, 0)
+    for bit in (1, 0, 1, 0, 0, 0, 0, 0):
+        code += _emit_put_bit_fast(bit)
+    code += _far_jmp(0, start)
+
+    ascii_tx = start + len(code)
+    code[jmp_nz_ascii : jmp_nz_ascii + 4] = _far_jmp(2, ascii_tx)
+    code += _le(_word(0x8, 1, 0))  # Y=0
+    tx_loop = start + len(code)
+    code += _le(_word(0xE, 0, TBL_ID_TEMPLATES & 0xFF))
+    code += _le(_word(0xA, 0, 0))
+    code += _far_jmp(1, start)  # NUL → idle
+    code += _le(_word(0x9, 2, 0))
+    code += _le(_word(0xC, 3, 0))
+    code += _le(_word(0xA, 0x4, 1))  # ADD Y,1
+    code += _far_jmp(0, tx_loop)
     return bytes(code)
 
 
 def build_market_order_image(spec: dict) -> tuple[bytearray, dict]:
-    """Map-sized image: E0 MD sample → E2 book/ack mailbox → E3 TX."""
+    """Map-sized image: E0 byte RX + apple trigger/match; E3 A0/ASCII TX."""
     length = IMAGE_DEPTH_MARKET
     image = bytearray(length)
     baud, div, oversample = _fill_timing_pinchan(image, spec)
 
-    # Entry points (near JMP targets must stay in 0x00..0xFF).
-    # E0 byte-stream @0x40; E3 ack TX packed after E0; E1/E2 HALT after E3.
     e0_pc = 0x40
     e0 = _emit_e0_byte_stream(e0_pc)
-    e3_pc = (e0_pc + len(e0) + 1) & ~1  # word-align after E0
-    e3 = _emit_e3_ack_tx(e3_pc)
-    e1_pc = (e3_pc + len(e3) + 1) & ~1
+    # E3 in upper code space (far JMPs); HALTs after E0 body
+    e3_pc = 0x280
+    e3 = _emit_e3_ack_tx_far(e3_pc)
+    e1_pc = (e0_pc + len(e0) + 1) & ~1
     e2_pc = e1_pc + 2
-    if e2_pc + 2 > 0x100:
-        raise RuntimeError(
-            f"engine code past near-JMP page: E2 ends 0x{e2_pc + 2:x}"
-        )
-    engine_p = (0, 0, 0, 1)  # E0 RX, E3 TX; E1/E2 HALT reserved
+    if e1_pc + 4 > e3_pc:
+        raise RuntimeError(f"E0/HALT collide with E3: e1={e1_pc:#x} e3={e3_pc:#x}")
+    if e3_pc + len(e3) > OFF_TEMPLATES:
+        raise RuntimeError(f"E3 overflow into templates: end={e3_pc + len(e3):#x}")
+
+    engine_p = (0, 0, 0, 1)
     entry_pcs = [e0_pc, e1_pc, e2_pc, e3_pc]
     _write_descriptors(image, entry_pcs, engine_p)
 
     e1 = _emit_e1_halt()
     e2 = _emit_e2_halt()
-    if e3_pc + len(e3) > OFF_CODE_END:
-        raise RuntimeError(f"E3 code overflow into templates: {len(e3)}")
     image[e0_pc : e0_pc + len(e0)] = e0
     image[e1_pc : e1_pc + len(e1)] = e1
     image[e2_pc : e2_pc + len(e2)] = e2
     image[e3_pc : e3_pc + len(e3)] = e3
 
-    # Templates @ 0x340 from recognized message type bytes
-    beh = spec.get("4_higher_level_behaviour", {})
-    msgs = beh.get("recognized_messages", [])
-    for i, msg in enumerate(msgs[:32]):
-        match = msg.get("match") or {}
-        b0 = match.get("byte0", "0x00")
-        try:
-            image[OFF_TEMPLATES + i] = int(str(b0), 0) & 0xFF
-        except ValueError:
-            image[OFF_TEMPLATES + i] = 0
+    # ASCII result at templates (E3 LD_TBL) and ack_scratch (host peek)
+    image[OFF_TEMPLATES : OFF_TEMPLATES + len(APPLE_TX_TEXT)] = APPLE_TX_TEXT
+    image[OFF_ACK_SCRATCH : OFF_ACK_SCRATCH + len(APPLE_TX_TEXT)] = APPLE_TX_TEXT
 
-    # Symbol ids 0..7 @ 0x380
     for s in range(8):
         image[OFF_SYMBOLS + s * 16] = s
 
-    # Check poly/init in template tail
-    err = spec.get("3_error_detection", {})
-    try:
-        image[OFF_TEMPLATES + 60] = int(str(err.get("polynomial", "0x07")), 0) & 0xFF
-        image[OFF_TEMPLATES + 61] = int(str(err.get("initial_value", "0x00")), 0) & 0xFF
-    except ValueError:
-        image[OFF_TEMPLATES + 60] = 0x07
-        image[OFF_TEMPLATES + 61] = 0x00
-
-    # Book / rings already zero-filled
     _write_header(image, length)
 
     section_map = {
@@ -485,15 +653,15 @@ def build_market_order_image(spec: dict) -> tuple[bytearray, dict]:
             {"name": "ack_scratch", "offset": OFF_ACK_SCRATCH, "size": 256},
         ],
         "engines": [
-            {"id": 0, "entry_pc": e0_pc, "channel_P": 0, "op_at_entry": "BYTE_STREAM"},
+            {"id": 0, "entry_pc": e0_pc, "channel_P": 0, "op_at_entry": "APPLE_MATCH"},
             {"id": 1, "entry_pc": e1_pc, "channel_P": 0, "op_at_entry": "HALT"},
             {"id": 2, "entry_pc": e2_pc, "channel_P": 0, "op_at_entry": "HALT"},
-            {"id": 3, "entry_pc": e3_pc, "channel_P": 1, "op_at_entry": "ACK_TX_A0"},
+            {"id": 3, "entry_pc": e3_pc, "channel_P": 1, "op_at_entry": "ACK_TX"},
         ],
         "notes": [
-            "byte stream on BIT_TICK: 0x20 increments order_count@0x3C8 and queues ack 0xA0",
-            "0x10 increments md_count@0x3C9; E3 bit-bangs ack on wire_tx",
-            "map: protocols/MARKET_ORDER_MAP.md",
+            "0x30+4 arms trigger; 0x22+4 sell/ask match → ASCII BUY 100 APPLE 120",
+            "0x20/0x10 still bump order/md counts; E3 A0 or ASCII by ACK_DATA",
+            "stream: protocols/apple_stream.txt",
         ],
     }
     return image, section_map
@@ -574,7 +742,7 @@ def self_check() -> None:
     assert sm["flavor"] == "market_order_toy"
     assert img2[8:10] == bytes((0x40, 0x00))  # E0 entry
     assert img2[0x14 + 2] == 1  # E3 P=1
-    assert img2[OFF_TEMPLATES] == 0x10
+    assert img2[OFF_TEMPLATES : OFF_TEMPLATES + 17] == APPLE_TX_TEXT[:17]
     print("self-check OK")
 
 

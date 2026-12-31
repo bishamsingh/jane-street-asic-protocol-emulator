@@ -1,0 +1,9 @@
+# Toy apple stream for chip sim.
+# TRIGGER arms buy; emit BUY 100 APPLE 120 when a sell/ask is px<=120 and qty>=100.
+TRIGGER BUY apple qty=100 px=120
+ORDER NEW apple BUY  px=118 qty=50  client=1001
+ORDER NEW apple SELL px=122 qty=40  client=1002
+ORDER NEW apple BUY  px=120 qty=100 client=1003
+ORDER NEW apple SELL px=121 qty=25  client=1004
+ORDER NEW apple BUY  px=119 qty=75  client=1005
+ORDER NEW apple SELL px=120 qty=100 client=1006
