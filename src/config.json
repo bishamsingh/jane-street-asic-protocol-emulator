@@ -34,6 +34,8 @@
   "//": "======== IHP SRAM macro (RM_IHPSG13_1P_2048x32_c2_bm_bist) = 8 KB ========",
   "//": "Instance is u_mem.sram (shared_mem). Placed left; logic to the right.",
   "//": "Adapted from TinyTapeout/ttihp-cmos5l-sram-example.",
+  "//": "Local GDS under dir::macros: PDK delay cell had illegal Sky130 prBoundary (235,4); stripped for TT precheck.",
+  "//": "Do not put // comment keys inside MACROS objects — LibreLane Macro dataclass rejects them.",
 
   "meta": {
     "flow": "Classic",
@@ -45,7 +47,6 @@
       "instances": {
         "u_mem.sram": { "location": [3.36, 3.78], "orientation": "FS" }
       },
-      "//": "Local GDS: PDK macro still has illegal Sky130 prBoundary (235,4) on delay cell; stripped for TT precheck.",
       "gds": ["dir::macros/RM_IHPSG13_1P_2048x32_c2_bm_bist.gds"],
       "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_2048x32_c2_bm_bist.lef"],
       "lib": {
