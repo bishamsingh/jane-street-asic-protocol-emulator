@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" font-family="system-ui,Segoe UI,sans-serif" font-size="13">
+  <title>System context — JSON to shared image on chip</title>
+  <desc>Host compiler produces one machine-code image; Loader fills Shared Memory; Timing, Pin managers, and engines consume it.</desc>
+  <rect width="920" height="420" fill="#fafbfc"/>
+  <text x="20" y="28" font-size="16" font-weight="700" fill="#1f2328">1. System context</text>
+  <text x="20" y="48" font-size="12" fill="#656d76">JSON → Compiler → one image → Loader → Shared Memory → Timing / Pin managers / Engines</text>
+
+  <!-- Host -->
+  <rect x="20" y="70" width="200" height="200" rx="10" fill="#fff" stroke="#0969da" stroke-width="2"/>
+  <text x="120" y="95" text-anchor="middle" font-weight="700" fill="#0969da">Host</text>
+  <rect x="40" y="110" width="160" height="40" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="120" y="135" text-anchor="middle" fill="#0550ae">Layered protocol JSON</text>
+  <path d="M120 150 v18" stroke="#0969da" marker-end="url(#arr)"/>
+  <rect x="40" y="175" width="160" height="40" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="120" y="200" text-anchor="middle" fill="#0550ae">Compiler</text>
+  <path d="M120 215 v18" stroke="#0969da" marker-end="url(#arr)"/>
+  <rect x="40" y="240" width="160" height="20" rx="4" fill="#fff8c5" stroke="#d4a72c"/>
+  <text x="120" y="254" text-anchor="middle" font-size="12" fill="#7d4e00">image.bin (shared)</text>
+
+  <path d="M220 250 H270" stroke="#1f2328" stroke-width="2" marker-end="url(#arrB)"/>
+  <text x="245" y="240" text-anchor="middle" font-size="11" fill="#656d76">load</text>
+
+  <!-- ASIC -->
+  <rect x="280" y="70" width="620" height="320" rx="12" fill="#fff" stroke="#1a7f37" stroke-width="2"/>
+  <text x="300" y="95" font-weight="700" fill="#1a7f37">tt_um_bishamsingh_proto_emu</text>
+
+  <rect x="300" y="115" width="120" height="50" rx="6" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="360" y="145" text-anchor="middle" fill="#0a3069">Loader</text>
+
+  <path d="M420 140 H470" stroke="#1f2328" marker-end="url(#arrB)"/>
+
+  <rect x="470" y="110" width="200" height="60" rx="6" fill="#fff8c5" stroke="#d4a72c" stroke-width="2"/>
+  <text x="570" y="135" text-anchor="middle" font-weight="700" fill="#7d4e00">Shared Memory</text>
+  <text x="570" y="155" text-anchor="middle" font-size="11" fill="#7d4e00">one machine-code image</text>
+
+  <path d="M570 170 V195" stroke="#1f2328" marker-end="url(#arrB)"/>
+  <path d="M520 170 V195" stroke="#1f2328"/>
+  <path d="M620 170 V195" stroke="#1f2328"/>
+
+  <rect x="300" y="200" width="140" height="50" rx="6" fill="#eaeef2" stroke="#8c959f"/>
+  <text x="370" y="230" text-anchor="middle" fill="#1f2328">Timing unit</text>
+  <text x="370" y="242" text-anchor="middle" font-size="10" fill="#656d76">from clk</text>
+
+  <rect x="460" y="200" width="160" height="50" rx="6" fill="#eaeef2" stroke="#8c959f"/>
+  <text x="540" y="230" text-anchor="middle" fill="#1f2328">Pin manager(s)</text>
+
+  <rect x="640" y="200" width="100" height="50" rx="6" fill="#fff" stroke="#8c959f"/>
+  <text x="690" y="222" text-anchor="middle" font-size="11" fill="#656d76">TT pins</text>
+  <text x="690" y="238" text-anchor="middle" font-size="10" fill="#656d76">ui/uo/uio</text>
+  <path d="M620 225 H640" stroke="#1f2328" marker-end="url(#arrB)"/>
+  <path d="M640 225 H620" stroke="#1f2328" opacity="0"/>
+
+  <rect x="300" y="280" width="100" height="80" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="350" y="315" text-anchor="middle" fill="#0550ae">Engine 0</text>
+  <text x="350" y="335" text-anchor="middle" font-size="11" fill="#656d76">E0</text>
+
+  <rect x="420" y="280" width="100" height="80" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="470" y="315" text-anchor="middle" fill="#0550ae">Engine 1</text>
+  <text x="470" y="335" text-anchor="middle" font-size="11" fill="#656d76">E1</text>
+
+  <rect x="540" y="280" width="100" height="80" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="590" y="315" text-anchor="middle" fill="#0550ae">Engine 2</text>
+  <text x="590" y="335" text-anchor="middle" font-size="11" fill="#656d76">E2</text>
+
+  <rect x="660" y="280" width="100" height="80" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="710" y="315" text-anchor="middle" fill="#0550ae">Engine 3</text>
+  <text x="710" y="335" text-anchor="middle" font-size="11" fill="#656d76">E3</text>
+
+  <path d="M350 280 V260 H540 V250" stroke="#8c959f" stroke-dasharray="4 3" fill="none"/>
+  <text x="780" y="270" font-size="11" fill="#656d76">N=4</text>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#0969da"/>
+    </marker>
+    <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#1f2328"/>
+    </marker>
+  </defs>
+</svg>

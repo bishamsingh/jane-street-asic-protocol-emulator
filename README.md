@@ -1,12 +1,12 @@
 # jane-street-asic-protocol-emulator
 
-Reprogrammable wire-protocol emulator ASIC for the Jane Street Tiny Tapeout competition (IHP CMOS5L, target 8×4 tile). Dual UART/FIFO front-end, compact protocol image, order-execution engine.
+Reprogrammable wire-protocol emulator ASIC for the Jane Street Tiny Tapeout competition (IHP CMOS5L, target 8×4 tile). Layered JSON → host compiler → one shared image; on-chip loader, timing unit, pin managers, and 3–5 PIO-class engines.
 
 Built on the [Tiny Tapeout IHP Verilog template](https://github.com/TinyTapeout/ttihp-verilog-template) (`cmos5l`).
 
 ## Docs
 
-- [DESIGN.md](DESIGN.md) — architecture and implementation status
+- [DESIGN.md](docs/DESIGN.md) — architecture, ISA, interfaces, and PR plan
 - [SETUP.md](SETUP.md) — local Mac tooling (Python/uv, LibreLane, Colima, PDK, KLayout)
 - [memory.md](memory.md) — short project memory / hand-off notes
 - [docs/info.md](docs/info.md) — Tiny Tapeout datasheet text

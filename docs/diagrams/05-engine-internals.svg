@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 440" font-family="system-ui,Segoe UI,sans-serif" font-size="13">
+  <title>Engine internals — PIO-class datapath</title>
+  <desc>PC, X/Y, OSR/ISR, P, flags, decode to ALU, SHIFT, PM port, Memory port.</desc>
+  <rect width="920" height="440" fill="#fafbfc"/>
+  <text x="20" y="28" font-size="16" font-weight="700" fill="#1f2328">5. Engine internals</text>
+  <text x="20" y="48" font-size="12" fill="#656d76">Identical ×N · 16-bit ISA · not a soft CPU (no stack, no 32-bit ALU)</text>
+
+  <rect x="40" y="70" width="840" height="340" rx="12" fill="#fff" stroke="#0969da" stroke-width="2"/>
+  <text x="60" y="98" font-weight="700" fill="#0969da">One execution engine</text>
+
+  <!-- Fetch -->
+  <rect x="60" y="120" width="140" height="70" rx="8" fill="#fff8c5" stroke="#d4a72c"/>
+  <text x="130" y="150" text-anchor="middle" font-weight="700" fill="#7d4e00">PC</text>
+  <text x="130" y="170" text-anchor="middle" font-size="11" fill="#7d4e00">base + offset</text>
+
+  <path d="M200 155 H240" stroke="#1f2328" marker-end="url(#c)"/>
+
+  <rect x="240" y="120" width="160" height="70" rx="8" fill="#eaeef2" stroke="#8c959f"/>
+  <text x="320" y="150" text-anchor="middle" font-weight="700">Decode</text>
+  <text x="320" y="170" text-anchor="middle" font-size="11" fill="#656d76">OP · A · B · LIT</text>
+
+  <!-- Regs -->
+  <rect x="60" y="220" width="200" height="160" rx="8" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="160" y="245" text-anchor="middle" font-weight="700" fill="#0550ae">Registers</text>
+  <text x="160" y="270" text-anchor="middle">X, Y  (8-bit)</text>
+  <text x="160" y="290" text-anchor="middle">OSR, ISR  (shift)</text>
+  <text x="160" y="310" text-anchor="middle">P  (channel 0…7)</text>
+  <text x="160" y="330" text-anchor="middle">F: Z, C</text>
+  <text x="160" y="355" text-anchor="middle" font-size="11" fill="#656d76">+ stall state</text>
+
+  <!-- Exec units -->
+  <rect x="300" y="220" width="120" height="70" rx="8" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="360" y="250" text-anchor="middle" font-weight="700" fill="#0a3069">ALU</text>
+  <text x="360" y="270" text-anchor="middle" font-size="11">ADD…XOR</text>
+
+  <rect x="440" y="220" width="120" height="70" rx="8" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="500" y="250" text-anchor="middle" font-weight="700" fill="#0a3069">SHIFT</text>
+  <text x="500" y="270" text-anchor="middle" font-size="11">IN / OUT n</text>
+
+  <rect x="580" y="220" width="120" height="70" rx="8" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="640" y="250" text-anchor="middle" font-weight="700" fill="#0a3069">CRC8</text>
+  <text x="640" y="270" text-anchor="middle" font-size="11">OP=0xF</text>
+
+  <rect x="720" y="220" width="140" height="70" rx="8" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="790" y="250" text-anchor="middle" font-weight="700" fill="#0a3069">Flow</text>
+  <text x="790" y="270" text-anchor="middle" font-size="11">JMP / IRQ / HALT</text>
+
+  <!-- Ports -->
+  <rect x="300" y="310" width="250" height="70" rx="8" fill="#eaeef2" stroke="#8c959f" stroke-width="2"/>
+  <text x="425" y="340" text-anchor="middle" font-weight="700">PM port</text>
+  <text x="425" y="360" text-anchor="middle" font-size="11" fill="#656d76">CFG WAIT GET PUT TICK → pin managers</text>
+
+  <rect x="570" y="310" width="290" height="70" rx="8" fill="#fff8c5" stroke="#d4a72c" stroke-width="2"/>
+  <text x="715" y="340" text-anchor="middle" font-weight="700" fill="#7d4e00">Memory port</text>
+  <text x="715" y="360" text-anchor="middle" font-size="11" fill="#7d4e00">LD / ST / LD_TBL → shared image</text>
+
+  <path d="M320 190 V220" stroke="#1f2328" marker-end="url(#c)"/>
+  <path d="M320 190 H640" stroke="#1f2328" fill="none"/>
+  <path d="M360 190 V220" stroke="#1f2328"/>
+  <path d="M500 190 V220" stroke="#1f2328"/>
+  <path d="M640 190 V220" stroke="#1f2328"/>
+  <path d="M790 190 V220" stroke="#1f2328"/>
+
+  <path d="M160 220 V190 H240" stroke="#0969da" fill="none" stroke-dasharray="4 2"/>
+
+  <defs>
+    <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f2328"/></marker>
+  </defs>
+</svg>

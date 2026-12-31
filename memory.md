@@ -1,27 +1,31 @@
 # Project Memory — Jane Street Protocol Emulator ASIC
 
-**Last updated:** 2026-12-27
+**Last updated:** 2026-12-30
 
 ## Core Goal
-Reprogrammable wire-protocol emulator on Tiny Tapeout IHP 8×4 tile.
-Fixed Verilog (loader + front-ends + small sequencer/interpreter + hardware assists) + loadable compact binary image in SRAM.
+Reprogrammable wire-protocol emulator on Tiny Tapeout IHP **8×4**.
+Layered **JSON** → host **Compiler** → **one shared machine-code image** → **Loader** → **Shared Memory**.
+Fabric: **Timing unit** + **pin manager(s)** + **N = 3…5** identical PIO-class **engines**.
 
-## Key Architecture Decisions
-- Dual front-end: UART and FIFO/synchronous parallel (selected by field in loaded image).
-- Four-layer protocol model: 1) Physical/Timing 2) Framing 3) Error Detection (CRC) 4) Higher-level behaviour.
-- JSON as human-editable source → Python compiler → dense binary image loaded after reset.
-- Target payload: order-execution engine (market data updates + create/modify/cancel limit orders → execution reports on match).
-- Parallel comparator bank for resting orders (constant-latency match).
-- Hardware CAS (compare-and-swap with version tag) on order slots to handle concurrent cancel vs fill.
-- General-purpose sequencer preferred over five hard-wired engines so additional protocols (CAN, SPI, inference toy) are just different images.
-- Soft CPU (PicoRV32) was explored for bring-up only and will **not** be used in the tapeout design.
+## Design doc
+- Canonical: [`docs/DESIGN.md`](docs/DESIGN.md) — architecture + ISA.
+- Do **not** put application payload names in DESIGN (keep DESIGN abstract).
+
+## Internal target payload (not in DESIGN.md)
+Design ISA / Memory / engines so we can later implement:
+- market-data and command/event **reader**
+- resting **book**
+- **matcher**
+
+Use shared tables (`LD_TBL`), multi-engine split (RX / parse / check / respond), scratch in shared Memory, and parallel engines. Do not hard-wire book/matcher RTL until that phase; do not name these in `docs/DESIGN.md`.
+
+## ISA (summary)
+16-bit ops; regs X,Y + OSR/ISR; PM_* via pin managers; Timing ticks; IRQ between engines; optional `CRC8`. Soft CPU rejected.
 
 ## Status
-- Repo: bishamsingh/jane-street-asic-protocol-emulator (private); Tiny Tapeout `cmos5l` template + local tooling in place.
-- DESIGN.md / memory.md / SETUP.md are the hand-off and setup artifacts.
-- RTL is a skeleton `tt_um_example` top (idle outputs); PicoRV32 vendor tree removed.
-- Next: implement loader + dual front-end skeleton, order-book SRAM + parallel matcher, cocotb tests driven from the same JSON.
+- Repo: `bishamsingh/jane-street-asic-protocol-emulator`; skeleton RTL `tt_um_example`.
+- DESIGN rewritten to Loader + shared image + pin managers + Timing + N engines + ISA.
+- DESIGN locks: ISA encodings, pin channels, N=4 / MEM=512 B, CRC8 keep, JSON→image map.
 
 ## Constraints
-- ~32k logic cells budget for 8×4.
-- All digital pins; host loads program after every reset (SRAM is volatile).
+~32k cells; all digital; volatile Memory; 50 MHz `clk`; no PLL.
